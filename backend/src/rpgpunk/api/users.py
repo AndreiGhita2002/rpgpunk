@@ -1,0 +1,170 @@
+from __future__ import annotations
+
+import copy
+import re
+
+from flask import Blueprint, abort, g, jsonify, session
+
+from .. import characters, get_store
+from ..auth import (
+    create_user,
+    dm_required,
+    find_by_token,
+    login_required,
+    login_session,
+    public_user,
+    reissue_token,
+)
+from ..realtime import emit_all
+from . import body
+
+bp = Blueprint("users", __name__)
+
+HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+MAX_NAME = 40
+
+
+def _me(user: dict) -> dict:
+    out = public_user(user)
+    # The frontend uses this to route: profile setup -> character creation -> main board.
+    out["needs_profile"] = not user.get("name")
+    # Players stay in character creation until they press "done" (POST /me/finish-character).
+    out["needs_character"] = not user.get("is_dm") and (not user.get("character_id") or not user.get("onboarded"))
+    return out
+
+
+def _validate_profile(data: dict) -> dict:
+    fields = {}
+    if "name" in data:
+        name = str(data["name"]).strip()
+        if not name or len(name) > MAX_NAME:
+            abort(400, f"name must be 1-{MAX_NAME} characters")
+        fields["name"] = name
+    if "color" in data:
+        if not isinstance(data["color"], str) or not HEX_COLOR.match(data["color"]):
+            abort(400, "color must be a hex code like #ff00aa")
+        fields["color"] = data["color"].lower()
+    return fields
+
+
+@bp.post("/auth/login")
+def login():
+    data = body()
+    user = find_by_token(get_store(), data.get("token", ""))
+    if not user:
+        abort(401, "unknown access token")
+    login_session(user)
+    return jsonify(_me(user))
+
+
+@bp.post("/auth/logout")
+def logout():
+    session.clear()
+    return jsonify(ok=True)
+
+
+@bp.get("/me")
+@login_required
+def me():
+    return jsonify(_me(g.user))
+
+
+@bp.patch("/me")
+@login_required
+def update_me():
+    fields = _validate_profile(body())
+    user = get_store().users.update(g.user["id"], fields)
+    emit_all("users:changed", public_user(user))
+    return jsonify(_me(user))
+
+
+@bp.post("/me/finish-character")
+@login_required
+def finish_character():
+    """End of character creation: start at full HP / Humanity / Luck (unless set) and go to the board."""
+    store = get_store()
+    c = store.characters.get(g.user.get("character_id") or "")
+    if not c:
+        abort(400, "create a character first")
+    if not c.get("handle"):
+        abort(400, "give your character a handle first")
+    before = copy.deepcopy(c)
+    characters.initialise_derived_fields(c)
+    changes = characters.diff_changes(before, c)
+    if changes:
+        from .characters import _record_edit, _save_and_broadcast
+
+        applied = characters.apply_changes(before, changes)
+        _record_edit(store, before, applied)
+        _save_and_broadcast(store, before)
+    user = store.users.update(g.user["id"], {"onboarded": True})
+    return jsonify(_me(user))
+
+
+@bp.get("/users")
+@login_required
+def list_users():
+    return jsonify([public_user(u) for u in get_store().users.all()])
+
+
+# ----------------------------------------------------------------------------- DM admin
+
+
+@bp.post("/users")
+@dm_required
+def add_user():
+    data = body()
+    fields = _validate_profile({k: v for k, v in data.items() if k in ("name", "color")})
+    user, token = create_user(get_store(), is_dm=bool(data.get("is_dm")), **fields)
+    emit_all("users:changed", public_user(user))
+    # The plain token is only ever returned here and from /reissue.
+    return jsonify(user=public_user(user), token=token), 201
+
+
+@bp.patch("/users/<user_id>")
+@dm_required
+def edit_user(user_id: str):
+    store = get_store()
+    if not store.users.get(user_id):
+        abort(404, "no such user")
+    data = body()
+    fields = _validate_profile(data)
+    if "is_dm" in data:
+        if user_id == g.user["id"] and not data["is_dm"]:
+            abort(400, "you can't remove your own DM rights")
+        fields["is_dm"] = bool(data["is_dm"])
+    if "character_id" in data:
+        cid = data["character_id"]
+        if cid is not None and not store.characters.get(cid):
+            abort(400, "no such character")
+        fields["character_id"] = cid
+        if cid:
+            store.characters.update(cid, {"owner_id": user_id, "kind": "pc"})
+            fields["onboarded"] = True  # the DM handed them a ready-made character
+    user = store.users.update(user_id, fields)
+    emit_all("users:changed", public_user(user))
+    return jsonify(public_user(user))
+
+
+@bp.post("/users/<user_id>/reissue")
+@dm_required
+def reissue(user_id: str):
+    token = reissue_token(get_store(), user_id)
+    if not token:
+        abort(404, "no such user")
+    return jsonify(token=token)
+
+
+@bp.delete("/users/<user_id>")
+@dm_required
+def delete_user(user_id: str):
+    if user_id == g.user["id"]:
+        abort(400, "you can't delete yourself")
+    store = get_store()
+    if not store.users.delete(user_id):
+        abort(404, "no such user")
+    # Their character stays (the DM can reassign or delete it) but loses its owner.
+    for c in store.characters.find(owner_id=user_id):
+        store.characters.update(c["id"], {"owner_id": None})
+    emit_all("users:deleted", {"id": user_id})
+    return jsonify(ok=True)

@@ -1,0 +1,80 @@
+"""RPGpunk: a small virtual tabletop for a Cyberpunk RED campaign."""
+
+from __future__ import annotations
+
+import os
+import secrets
+from datetime import timedelta
+from pathlib import Path
+
+from flask import Flask, current_app, jsonify, send_from_directory
+from werkzeug.exceptions import HTTPException
+
+from .realtime import socketio
+from .store import Store
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def get_store() -> Store:
+    return current_app.extensions["rpgpunk_store"]
+
+
+def _secret_key(data_dir: Path) -> str:
+    if os.environ.get("RPGPUNK_SECRET_KEY"):
+        return os.environ["RPGPUNK_SECRET_KEY"]
+    f = data_dir / "secret_key"
+    if not f.exists():
+        f.write_text(secrets.token_hex(32))
+        f.chmod(0o600)
+    return f.read_text().strip()
+
+
+def create_app(config: dict | None = None) -> Flask:
+    config = config or {}
+    app = Flask(__name__, static_folder=None)
+
+    data_dir = Path(config.get("DATA_DIR") or os.environ.get("RPGPUNK_DATA_DIR") or REPO_ROOT / "data")
+    data_dir.mkdir(parents=True, exist_ok=True)
+    upload_dir = data_dir / "uploads"
+    upload_dir.mkdir(exist_ok=True)
+
+    app.config.update(
+        DATA_DIR=str(data_dir),
+        UPLOAD_DIR=str(upload_dir),
+        SECRET_KEY=_secret_key(data_dir),
+        MAX_CONTENT_LENGTH=64 * 1024 * 1024,
+        PERMANENT_SESSION_LIFETIME=timedelta(days=90),
+        SESSION_COOKIE_SAMESITE="Lax",
+        FRONTEND_DIST=str(REPO_ROOT / "frontend" / "dist"),
+    )
+    app.config.update(config)
+
+    db_path = None if app.config.get("IN_MEMORY_DB") else str(data_dir / "db.json")
+    app.extensions["rpgpunk_store"] = Store(db_path)
+
+    from .api import board, characters, log, misc, resources, users
+
+    for bp in (users.bp, characters.bp, resources.bp, board.bp, log.bp, misc.bp):
+        app.register_blueprint(bp, url_prefix="/api")
+
+    @app.errorhandler(HTTPException)
+    def _http_error(e: HTTPException):
+        return jsonify(error=e.description, status=e.code), e.code
+
+    # Serve the built frontend (``npm run build``) so one process hosts everything.
+    dist = Path(app.config["FRONTEND_DIST"])
+
+    @app.get("/", defaults={"path": ""})
+    @app.get("/<path:path>")
+    def _frontend(path: str):
+        if path.startswith("api/"):
+            return jsonify(error="not found", status=404), 404
+        if not dist.exists():
+            return "Frontend not built. Run `npm run dev` in frontend/ (or `npm run build`).", 404
+        if path and (dist / path).is_file():
+            return send_from_directory(dist, path)
+        return send_from_directory(dist, "index.html")
+
+    socketio.init_app(app, async_mode="threading", cors_allowed_origins=config.get("CORS_ORIGINS"))
+    return app

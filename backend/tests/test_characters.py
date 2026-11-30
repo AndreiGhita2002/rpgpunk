@@ -1,0 +1,77 @@
+def test_create_edit_derived_and_undo(player, dm):
+    c = player.post("/api/characters", json={"handle": "V"}).json
+    assert player.post("/api/characters").status_code == 409  # one PC each
+    cid = c["id"]
+    me = player.get("/api/me").json
+    assert me["character_id"] == cid and me["needs_character"]  # until "done"
+
+    r = player.patch(f"/api/characters/{cid}", json={"changes": [
+        {"path": "stats.BODY", "value": 7},
+        {"path": "stats.WILL", "value": 6},
+        {"path": "stats.REF", "value": 8},
+        {"path": "skills.handgun", "value": 6},
+        {"path": "weapons.0.name", "value": "Unity"},
+    ]})
+    assert r.status_code == 200, r.json
+    d = r.json["derived"]
+    assert d["hp_max"] == 10 + 5 * 7  # ceil(13/2) = 7
+    assert d["seriously_wounded_threshold"] == 23
+    assert d["death_save"] == 7
+    assert d["skill_base"]["handgun"] == 14
+    assert r.json["weapons"][0]["name"] == "Unity"
+
+    player.patch(f"/api/characters/{cid}", json={"path": "stats.REF", "value": 5})
+    r = player.post(f"/api/characters/{cid}/undo")
+    assert r.json["stats"]["REF"] == 8
+    r = player.post(f"/api/characters/{cid}/undo")
+    assert r.json["stats"]["REF"] == 0 and r.json["weapons"][0]["name"] == ""
+    assert player.post(f"/api/characters/{cid}/undo").status_code == 409
+
+    hist = player.get(f"/api/characters/{cid}/history").json
+    assert len(hist) == 4 and sum(1 for h in hist if h["source"] == "undo") == 2
+    # redo by undoing the undo
+    r = dm.post(f"/api/characters/{cid}/undo", json={"edit_id": hist[0]["id"]})
+    assert r.status_code == 200 and r.json["stats"]["REF"] == 8
+
+
+def test_protected_paths_and_permissions(make_player, dm):
+    a, b = make_player("A"), make_player("B")
+    cid = a.post("/api/characters").json["id"]
+    assert a.patch(f"/api/characters/{cid}", json={"path": "owner_id", "value": "x"}).status_code == 400
+    assert a.patch(f"/api/characters/{cid}", json={"path": "weapons.99.name", "value": "x"}).status_code == 400
+    assert b.get(f"/api/characters/{cid}").status_code == 403
+    assert b.patch(f"/api/characters/{cid}", json={"path": "handle", "value": "x"}).status_code == 403
+    # DM edits anything
+    assert dm.patch(f"/api/characters/{cid}", json={"path": "handle", "value": "Jackie"}).json["handle"] == "Jackie"
+    # once on the board, others can view (not edit)
+    rid = dm.get(f"/api/characters/{cid}").json["resource_id"]
+    assert dm.post("/api/board/elements", json={"resource_id": rid, "x": 0, "y": 0}).status_code == 201
+    r = b.get(f"/api/characters/{cid}")
+    assert r.status_code == 200 and r.json["can_edit"] is False
+
+
+def test_npc(dm, player):
+    npc = dm.post("/api/characters", json={"kind": "npc", "handle": "Adam Smasher"}).json
+    assert npc["kind"] == "npc" and npc["owner_id"] is None
+    tray = dm.get("/api/resources").json
+    assert any(r["type"] == "sheet" and r["character_id"] == npc["id"] and r["name"] == "Adam Smasher" for r in tray)
+    assert player.get(f"/api/characters/{npc['id']}").status_code == 403
+    assert dm.delete(f"/api/characters/{npc['id']}").status_code == 200
+    assert not any(r.get("character_id") == npc["id"] for r in dm.get("/api/resources").json)
+
+
+def test_finish_character(player):
+    assert player.post("/api/me/finish-character").status_code == 400
+    cid = player.post("/api/characters").json["id"]
+    assert player.post("/api/me/finish-character").status_code == 400  # no handle yet
+    player.patch(f"/api/characters/{cid}", json={"changes": [
+        {"path": "handle", "value": "Nyx"}, {"path": "stats.BODY", "value": 7}, {"path": "stats.WILL", "value": 6},
+        {"path": "stats.EMP", "value": 5}, {"path": "stats.LUCK", "value": 4}, {"path": "humanity.max", "value": 48},
+    ]})
+    me = player.post("/api/me/finish-character").json
+    assert not me["needs_character"]
+    c = player.get(f"/api/characters/{cid}").json
+    assert c["hp_current"] == 45 and c["luck_current"] == 4
+    assert c["humanity"] == {"current": 48, "max": 48}  # explicit max kept
+    # and it's undoable like any other edit
+    assert player.post(f"/api/characters/{cid}/undo").json["hp_current"] == 0

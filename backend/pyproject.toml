@@ -1,0 +1,30 @@
+[project]
+name = "rpgpunk"
+version = "0.1.0"
+description = "A small virtual tabletop for a Cyberpunk RED campaign"
+authors = [
+    { name = "andrei", email = "andrei.ghita2002@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "flask>=3.1.3",
+    "flask-socketio>=5.7.2",
+    "pypdf>=7.2.0",
+    "simple-websocket>=1.1.0",
+    "tinydb>=4.9.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.9.5,<0.10.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[project.scripts]
+rpgpunk = "rpgpunk.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

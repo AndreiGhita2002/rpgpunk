@@ -1,0 +1,278 @@
+from __future__ import annotations
+
+import time
+
+from flask import Blueprint, abort, g, jsonify, request
+
+from .. import characters as model
+from .. import get_store
+from ..auth import login_required
+from ..pdf_import import PdfImportError, import_pdf
+from ..realtime import emit_all, emit_dm
+from . import body
+
+bp = Blueprint("characters", __name__)
+
+MAX_CHANGES_PER_EDIT = 2000
+
+
+def _on_board(store, character: dict) -> bool:
+    rid = character.get("resource_id")
+    return bool(rid) and bool(store.board_elements.find(resource_id=rid))
+
+
+def can_view(store, user: dict, character: dict) -> bool:
+    return user.get("is_dm") or character.get("owner_id") == user["id"] or _on_board(store, character)
+
+
+def can_edit(user: dict, character: dict) -> bool:
+    return bool(user.get("is_dm")) or (character.get("kind") == "pc" and character.get("owner_id") == user["id"])
+
+
+def _load(character_id: str, *, edit: bool = False) -> dict:
+    store = get_store()
+    c = store.characters.get(character_id)
+    if not c:
+        abort(404, "no such character")
+    if not can_view(store, g.user, c):
+        abort(403, "not your character")
+    if edit and not can_edit(g.user, c):
+        abort(403, "you can't edit this character")
+    return c
+
+
+def summary(c: dict) -> dict:
+    return {
+        "id": c["id"],
+        "handle": c.get("handle", ""),
+        "role": c.get("role", ""),
+        "kind": c.get("kind"),
+        "owner_id": c.get("owner_id"),
+        "resource_id": c.get("resource_id"),
+        "image": c.get("image"),
+    }
+
+
+def _sync_resource_name(store, c: dict) -> None:
+    if c.get("resource_id"):
+        store.resources.update(c["resource_id"], {"name": c.get("handle") or "(unnamed)"})
+
+
+def create_character(store, *, kind: str, owner_id: str | None, created_by: str) -> dict:
+    sheet = model.blank_sheet(kind=kind, owner_id=owner_id)
+    c = store.characters.insert(sheet)
+    # Every sheet is also a game resource so the DM can drag it onto the board.
+    res = store.resources.insert(
+        {
+            "type": "sheet",
+            "name": "(unnamed)",
+            "character_id": c["id"],
+            "created_by": created_by,
+            "created_at": time.time(),
+            "tray": True,
+        }
+    )
+    c = store.characters.update(c["id"], {"resource_id": res["id"]})
+    emit_dm("resources:changed", {})
+    return c
+
+
+def _record_edit(store, c: dict, applied: list[dict], *, source: str = "edit", undo_of: str | None = None) -> dict:
+    edit = store.sheet_edits.insert(
+        {
+            "character_id": c["id"],
+            "user_id": g.user["id"],
+            "user_name": g.user.get("name"),
+            "ts": time.time(),
+            "source": source,
+            "changes": applied,
+            "undone": False,
+            "undo_of": undo_of,
+        }
+    )
+    return edit
+
+
+def _save_and_broadcast(store, c: dict) -> dict:
+    c["updated_at"] = time.time()
+    store.characters.replace(c)
+    _sync_resource_name(store, c)
+    emit_all("character:updated", {"id": c["id"], "summary": summary(c)})
+    return model.with_derived(c)
+
+
+@bp.get("/rules")
+def get_rules():
+    from .. import rules
+
+    return jsonify(rules.as_public_dict())
+
+
+@bp.get("/characters")
+@login_required
+def list_characters():
+    store = get_store()
+    chars = store.characters.all()
+    if not g.user.get("is_dm"):
+        chars = [c for c in chars if can_view(store, g.user, c)]
+    return jsonify([summary(c) for c in chars])
+
+
+@bp.post("/characters")
+@login_required
+def new_character():
+    """Players: create their own PC (once). DM: create an NPC, or a PC for ``owner_id``."""
+    store = get_store()
+    data = request.get_json(silent=True) or {}
+    if g.user.get("is_dm"):
+        owner_id = data.get("owner_id")
+        kind = "pc" if owner_id else data.get("kind", "npc")
+        if kind not in ("pc", "npc"):
+            abort(400, "kind must be pc or npc")
+        if owner_id and not store.users.get(owner_id):
+            abort(400, "no such user")
+    else:
+        if g.user.get("character_id") and store.characters.get(g.user["character_id"]):
+            abort(409, "you already have a character")
+        owner_id, kind = g.user["id"], "pc"
+
+    c = create_character(store, kind=kind, owner_id=owner_id, created_by=g.user["id"])
+    if owner_id:
+        store.users.update(owner_id, {"character_id": c["id"]})
+        emit_all("users:changed", {"id": owner_id})
+    if data.get("handle"):
+        model.set_path(c, "handle", str(data["handle"]))
+        store.characters.replace(c)
+        _sync_resource_name(store, c)
+    emit_all("character:created", summary(c))
+    return jsonify(model.with_derived(c)), 201
+
+
+@bp.get("/characters/<character_id>")
+@login_required
+def get_character(character_id: str):
+    c = _load(character_id)
+    out = model.with_derived(c)
+    out["can_edit"] = can_edit(g.user, c)
+    return jsonify(out)
+
+
+@bp.patch("/characters/<character_id>")
+@login_required
+def edit_character(character_id: str):
+    """Body: ``{"changes": [{"path": "stats.REF", "value": 7}, ...]}`` (or a single change)."""
+    store = get_store()
+    c = _load(character_id, edit=True)
+    data = body()
+    changes = data.get("changes")
+    if changes is None and "path" in data:
+        changes = [data]
+    if not isinstance(changes, list) or not changes:
+        abort(400, "expected {changes: [{path, value}]}")
+    if len(changes) > MAX_CHANGES_PER_EDIT:
+        abort(400, "too many changes")
+    try:
+        applied = model.apply_changes(c, changes)
+    except model.PathError as e:
+        abort(400, str(e))
+    if not any(a["old"] != a["new"] or a.get("old_missing") for a in applied):
+        return jsonify(model.with_derived(c))
+    _record_edit(store, c, applied)
+    return jsonify(_save_and_broadcast(store, c))
+
+
+@bp.post("/characters/<character_id>/import-pdf")
+@login_required
+def import_character_pdf(character_id: str):
+    """Multipart upload ``file``: a filled RTG fillable character sheet. Recorded as one edit."""
+    store = get_store()
+    c = _load(character_id, edit=True)
+    f = request.files.get("file")
+    if not f:
+        abort(400, "upload the PDF as form field 'file'")
+    try:
+        imported = import_pdf(f.read())
+    except PdfImportError as e:
+        abort(400, str(e))
+    # Keep anything the PDF can't carry (portrait, DM extras).
+    imported["image"] = c.get("image")
+    imported["extra"] = c.get("extra", {})
+    # Replace list sections wholesale so row counts match the PDF.
+    changes = []
+    for key, val in imported.items():
+        if key in model.PROTECTED_KEYS:
+            continue
+        if c.get(key) != val:
+            changes.append({"path": key, "value": val})
+    applied = model.apply_changes(c, changes) if changes else []
+    if applied:
+        _record_edit(store, c, applied, source="pdf")
+    return jsonify(_save_and_broadcast(store, c))
+
+
+@bp.get("/characters/<character_id>/history")
+@login_required
+def history(character_id: str):
+    c = _load(character_id)
+    if not can_edit(g.user, c):
+        abort(403, "you can't see this history")
+    edits = get_store().sheet_edits.find(character_id=character_id)
+    edits.sort(key=lambda e: e["ts"], reverse=True)
+    limit = request.args.get("limit", default=100, type=int)
+    return jsonify(edits[:limit])
+
+
+@bp.post("/characters/<character_id>/undo")
+@login_required
+def undo(character_id: str):
+    """Undo ``edit_id`` if given, otherwise the most recent edit that hasn't been undone.
+
+    Undoing creates a new edit (``undo_of``) so it is itself undoable (= redo).
+    """
+    store = get_store()
+    c = _load(character_id, edit=True)
+    data = request.get_json(silent=True) or {}
+    if data.get("edit_id"):
+        target = store.sheet_edits.get(data["edit_id"])
+        if not target or target["character_id"] != character_id:
+            abort(404, "no such edit")
+        if target["undone"]:
+            abort(409, "already undone")
+    else:
+        candidates = store.sheet_edits.find(
+            lambda e: not e["undone"] and not e.get("undo_of"), character_id=character_id
+        )
+        if not candidates:
+            abort(409, "nothing to undo")
+        target = max(candidates, key=lambda e: e["ts"])
+    try:
+        applied = model.apply_changes(c, model.inverse_changes(target["changes"]))
+    except model.PathError as e:
+        abort(409, f"can't undo: {e}")
+    store.sheet_edits.update(target["id"], {"undone": True})
+    _record_edit(store, c, applied, source="undo", undo_of=target["id"])
+    return jsonify(_save_and_broadcast(store, c))
+
+
+@bp.delete("/characters/<character_id>")
+@login_required
+def delete_character(character_id: str):
+    if not g.user.get("is_dm"):
+        abort(403, "DM only")
+    store = get_store()
+    c = store.characters.get(character_id)
+    if not c:
+        abort(404, "no such character")
+    store.characters.delete(character_id)
+    store.sheet_edits.delete_where(lambda e: e["character_id"] == character_id)
+    if c.get("resource_id"):
+        store.resources.delete(c["resource_id"])
+        for el in store.board_elements.find(resource_id=c["resource_id"]):
+            store.board_elements.delete(el["id"])
+            emit_all("board:element:deleted", {"id": el["id"]})
+    for u in store.users.find(character_id=character_id):
+        store.users.update(u["id"], {"character_id": None})
+        emit_all("users:changed", {"id": u["id"]})
+    emit_all("character:deleted", {"id": character_id})
+    emit_dm("resources:changed", {})
+    return jsonify(ok=True)

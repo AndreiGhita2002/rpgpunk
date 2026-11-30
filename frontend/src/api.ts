@@ -1,0 +1,99 @@
+import type {
+  BoardElement, CharacterSummary, LogMessage, Me, Resource, Rules, Sheet, SheetEdit, Stroke, User,
+} from './types'
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, credentials: 'same-origin', headers: {} }
+  if (body instanceof FormData) {
+    init.body = body
+  } else if (body !== undefined) {
+    init.body = JSON.stringify(body)
+    ;(init.headers as Record<string, string>)['Content-Type'] = 'application/json'
+  }
+  const r = await fetch(url, init)
+  const data = r.headers.get('content-type')?.includes('json') ? await r.json() : null
+  if (!r.ok) throw new ApiError(r.status, data?.error ?? r.statusText)
+  return data as T
+}
+
+const get = <T,>(url: string) => request<T>('GET', url)
+const post = <T,>(url: string, body?: unknown) => request<T>('POST', url, body ?? {})
+const patch = <T,>(url: string, body: unknown) => request<T>('PATCH', url, body)
+const del = <T,>(url: string) => request<T>('DELETE', url)
+
+function form(file: File, extra: Record<string, string> = {}) {
+  const fd = new FormData()
+  fd.append('file', file)
+  for (const [k, v] of Object.entries(extra)) fd.append(k, v)
+  return fd
+}
+
+export interface Change { path: string; value?: unknown; delete?: boolean }
+
+export const api = {
+  // auth / users
+  login: (token: string) => post<Me>('/api/auth/login', { token }),
+  logout: () => post('/api/auth/logout'),
+  me: () => get<Me>('/api/me'),
+  updateMe: (fields: { name?: string; color?: string }) => patch<Me>('/api/me', fields),
+  finishCharacter: () => post<Me>('/api/me/finish-character'),
+  users: () => get<User[]>('/api/users'),
+  createUser: (fields: { name?: string; is_dm?: boolean }) =>
+    post<{ user: User; token: string }>('/api/users', fields),
+  editUser: (id: string, fields: Partial<User>) => patch<User>(`/api/users/${id}`, fields),
+  reissueToken: (id: string) => post<{ token: string }>(`/api/users/${id}/reissue`),
+  deleteUser: (id: string) => del(`/api/users/${id}`),
+
+  // rules + characters
+  rules: () => get<Rules>('/api/rules'),
+  characters: () => get<CharacterSummary[]>('/api/characters'),
+  character: (id: string) => get<Sheet>(`/api/characters/${id}`),
+  createCharacter: (fields: { kind?: 'pc' | 'npc'; owner_id?: string; handle?: string } = {}) =>
+    post<Sheet>('/api/characters', fields),
+  editCharacter: (id: string, changes: Change[]) => patch<Sheet>(`/api/characters/${id}`, { changes }),
+  importPdf: (id: string, file: File) => request<Sheet>('POST', `/api/characters/${id}/import-pdf`, form(file)),
+  history: (id: string) => get<SheetEdit[]>(`/api/characters/${id}/history`),
+  undo: (id: string, editId?: string) => post<Sheet>(`/api/characters/${id}/undo`, editId ? { edit_id: editId } : {}),
+  deleteCharacter: (id: string) => del(`/api/characters/${id}`),
+
+  // resources
+  resources: () => get<Resource[]>('/api/resources'),
+  upload: (file: File, name?: string) =>
+    request<Resource>('POST', '/api/resources', form(file, name ? { name } : {})),
+  renameResource: (id: string, name: string) => patch<Resource>(`/api/resources/${id}`, { name }),
+  deleteResource: (id: string) => del(`/api/resources/${id}`),
+
+  // board
+  board: () => get<{ elements: BoardElement[]; strokes: Stroke[] }>('/api/board'),
+  placeElement: (resource_id: string, x: number, y: number) =>
+    post<BoardElement>('/api/board/elements', { resource_id, x, y }),
+  updateElement: (id: string, fields: Partial<Pick<BoardElement, 'x' | 'y' | 'w' | 'h' | 'rotation'>> & { z?: number | 'top' | 'bottom' }) =>
+    patch<BoardElement>(`/api/board/elements/${id}`, fields),
+  deleteElement: (id: string) => del(`/api/board/elements/${id}`),
+  addStroke: (points: [number, number][], width: number, color?: string) =>
+    post<Stroke>('/api/board/strokes', { points, width, color }),
+  deleteStroke: (id: string) => del(`/api/board/strokes/${id}`),
+  clearStrokes: () => del('/api/board/strokes'),
+
+  // log
+  log: () => get<LogMessage[]>('/api/log'),
+  chat: (text: string) => post<LogMessage>('/api/log/chat', { text }),
+  roll: (expr: string, opts: { hidden?: boolean; label?: string } = {}) =>
+    post<LogMessage>('/api/log/roll', { expr, ...opts }),
+  check: (body: {
+    character_id: string
+    skill?: string
+    multi_skill?: { key: string; index: number }
+    stat?: string
+    modifier?: number
+    hidden?: boolean
+  }) => post<LogMessage>('/api/log/check', body),
+}

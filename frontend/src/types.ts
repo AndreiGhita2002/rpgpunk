@@ -1,0 +1,151 @@
+// Shapes returned by the Flask API. Sheets are free-form JSON documents; the parts the UI
+// relies on are typed here, the rest is accessed generically by dot-path.
+
+export interface User {
+  id: string
+  name: string
+  color: string
+  is_dm: boolean
+  character_id: string | null
+}
+
+export interface Me extends User {
+  needs_profile: boolean
+  needs_character: boolean
+}
+
+export interface Skill {
+  key: string
+  name: string
+  stat: string
+  category: string
+  x2: boolean
+  basic?: boolean
+}
+
+export interface Rules {
+  stats: string[]
+  skill_categories: string[]
+  skills: Skill[]
+  multi_skills: Skill[]
+  roles: { name: string; ability: string }[]
+  cyberware_sections: { key: string; name: string; foundational: boolean; slots: number }[]
+  armor_locations: string[]
+  lifepath_fields: { key: string; name: string }[]
+  rows: Record<string, number>
+}
+
+export interface Derived {
+  hp_max: number
+  seriously_wounded_threshold: number
+  is_seriously_wounded: boolean
+  is_mortally_wounded: boolean
+  death_save: number
+  humanity_from_emp: number
+  emp_current: number
+  armor_penalty: number
+  skill_base: Record<string, number>
+  multi_skill_base: Record<string, number[]>
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type Sheet = Record<string, any> & {
+  id: string
+  kind: 'pc' | 'npc'
+  owner_id: string | null
+  resource_id: string
+  handle: string
+  role: string
+  derived: Derived
+  can_edit?: boolean
+}
+
+export interface CharacterSummary {
+  id: string
+  handle: string
+  role: string
+  kind: 'pc' | 'npc'
+  owner_id: string | null
+  resource_id: string
+  image: string | null
+}
+
+export type ResourceType = 'image' | 'gif' | 'pdf' | 'video' | 'audio' | 'text' | 'sheet'
+
+export interface Resource {
+  id: string
+  type: ResourceType
+  name: string
+  url?: string
+  mime?: string
+  character_id?: string
+  tray: boolean
+}
+
+export interface BoardElement {
+  id: string
+  resource_id: string
+  resource: Resource | null
+  x: number
+  y: number
+  w: number
+  h: number
+  z: number
+  rotation: number
+}
+
+export interface Stroke {
+  id: string
+  user_id: string
+  color: string
+  width: number
+  points: [number, number][]
+}
+
+export interface DiceTerm {
+  sign: number
+  count?: number
+  sides?: number
+  rolls?: number[]
+  constant?: number
+  subtotal: number
+}
+
+export interface RollResult {
+  expr: string
+  total: number
+  label?: string
+  terms?: DiceTerm[]
+  check?: {
+    label: string
+    base: number
+    d10: number
+    crit: 'success' | 'failure' | null
+    crit_roll: number | null
+    modifier?: number
+    seriously_wounded?: boolean
+  }
+}
+
+export interface LogMessage {
+  id: string
+  ts: number
+  type: 'chat' | 'roll'
+  user_id: string
+  user_name: string
+  user_color: string
+  text: string
+  roll: RollResult | null
+  hidden: boolean
+}
+
+export interface SheetEdit {
+  id: string
+  ts: number
+  user_id: string
+  user_name: string
+  source: 'edit' | 'pdf' | 'undo'
+  changes: { path: string; old: unknown; new: unknown }[]
+  undone: boolean
+  undo_of: string | null
+}

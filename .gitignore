@@ -1,0 +1,13 @@
+# copyrighted source material (rulebook is ~550MB; the fillable sheet is only needed for tests)
+*.pdf
+# runtime data: db.json, uploads, session secret
+data/
+# python
+__pycache__/
+.venv/
+*.egg-info/
+.pytest_cache/
+# frontend
+node_modules/
+frontend/dist/
+.DS_Store
