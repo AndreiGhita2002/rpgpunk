@@ -22,7 +22,7 @@ export default function Dock(p: Props) {
   const { me } = p
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
-  const tools: Tool[] = me.is_dm ? ['draw', 'grab', 'resize', 'delete'] : ['draw', 'delete']
+  const tools: Tool[] = me.is_dm ? ['draw', 'grab', 'resize', 'rotate', 'delete'] : ['draw', 'delete']
 
   const upload = async (files: FileList | null) => {
     if (!files) return

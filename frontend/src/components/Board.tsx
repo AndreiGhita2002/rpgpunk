@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import type { BoardElement, Me, Sheet, Stroke } from '../types'
 
-export type Tool = 'draw' | 'grab' | 'resize' | 'delete'
+export type Tool = 'draw' | 'grab' | 'resize' | 'rotate' | 'delete'
 
 export const BOARD_W = 4000
 export const BOARD_H = 3000
@@ -21,9 +21,45 @@ interface Props {
   onOpenSheet: (characterId: string) => void
 }
 
-type Drag =
-  | { kind: 'move'; id: string; startX: number; startY: number; origX: number; origY: number }
-  | { kind: 'resize'; id: string; startX: number; startY: number; origW: number; origH: number }
+type Corner = 'nw' | 'ne' | 'sw' | 'se'
+const CORNERS: Corner[] = ['nw', 'ne', 'sw', 'se']
+const MIN_SIZE = 10
+
+interface Drag {
+  kind: 'move' | 'resize' | 'rotate'
+  corner: Corner // which corner is being dragged (resize only)
+  id: string
+  startX: number
+  startY: number
+  /** rotate only: pointer angle (deg) around the element centre when the drag started */
+  startAngle: number
+  orig: { x: number; y: number; w: number; h: number; rotation: number }
+}
+
+const rad = (deg: number) => (deg * Math.PI) / 180
+const rot = ([x, y]: [number, number], deg: number): [number, number] => {
+  const c = Math.cos(rad(deg)), s = Math.sin(rad(deg))
+  return [x * c - y * s, x * s + y * c]
+}
+
+/**
+ * New geometry when dragging ``corner`` by screen delta (dx, dy). Works for rotated elements too
+ * (CSS rotates around the centre): the delta is taken in the element's own frame and the opposite
+ * corner stays fixed on screen.
+ */
+function resized(o: Drag['orig'], corner: Corner, dx: number, dy: number) {
+  const west = corner === 'nw' || corner === 'sw'
+  const north = corner === 'nw' || corner === 'ne'
+  const [ldx, ldy] = rot([dx, dy], -o.rotation)
+  const w = Math.max(MIN_SIZE, west ? o.w - ldx : o.w + ldx)
+  const h = Math.max(MIN_SIZE, north ? o.h - ldy : o.h + ldy)
+  // opposite corner, relative to the centre, before and after
+  const anchorBefore = rot([(west ? o.w : 0) - o.w / 2, (north ? o.h : 0) - o.h / 2], o.rotation)
+  const anchorAfter = rot([(west ? w : 0) - w / 2, (north ? h : 0) - h / 2], o.rotation)
+  const cx = o.x + o.w / 2 + anchorBefore[0] - anchorAfter[0]
+  const cy = o.y + o.h / 2 + anchorBefore[1] - anchorAfter[1]
+  return { x: cx - w / 2, y: cy - h / 2, w, h }
+}
 
 /** The main board: a big fixed-size world inside a scroll container. */
 export default function Board({ me, elements, strokes, tool, drawColor, drawWidth, characterVersion, setElements, onOpenSheet }: Props) {
@@ -58,32 +94,46 @@ export default function Board({ me, elements, strokes, tool, drawColor, drawWidt
   }
 
   // ---- DM: grab / resize / delete elements
+  // Grab tool: drag the body to move, drag a corner handle to resize from that corner.
+  // Resize tool: dragging anywhere on the element resizes from the bottom-right corner.
+  const startDrag = (e: React.PointerEvent, el: BoardElement, kind: Drag['kind'], corner: Corner = 'se') => {
+    e.preventDefault()
+    e.stopPropagation()
+    ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+    const [px, py] = toWorld(e)
+    const startAngle = (Math.atan2(py - (el.y + el.h / 2), px - (el.x + el.w / 2)) * 180) / Math.PI
+    drag.current = {
+      kind, corner, id: el.id, startX: e.clientX, startY: e.clientY, startAngle,
+      orig: { x: el.x, y: el.y, w: el.w, h: el.h, rotation: el.rotation || 0 },
+    }
+  }
   const onElementDown = (e: React.PointerEvent, el: BoardElement) => {
     if (!isDm || e.button !== 0) return
-    if (tool === 'delete') {
-      api.deleteElement(el.id)
-      return
-    }
-    if (tool !== 'grab' && tool !== 'resize') return
-    e.preventDefault()
-    ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
-    drag.current =
-      tool === 'grab'
-        ? { kind: 'move', id: el.id, startX: e.clientX, startY: e.clientY, origX: el.x, origY: el.y }
-        : { kind: 'resize', id: el.id, startX: e.clientX, startY: e.clientY, origW: el.w, origH: el.h }
+    if (tool === 'delete') api.deleteElement(el.id)
+    else if (tool === 'grab') startDrag(e, el, 'move')
+    else if (tool === 'resize') startDrag(e, el, 'resize')
+    else if (tool === 'rotate') startDrag(e, el, 'rotate')
+  }
+  const onHandleDown = (e: React.PointerEvent, el: BoardElement, corner: Corner) => {
+    if (e.button === 0) startDrag(e, el, 'resize', corner)
   }
   const onElementMove = (e: React.PointerEvent) => {
     const d = drag.current
     if (!d) return
     const dx = e.clientX - d.startX
     const dy = e.clientY - d.startY
-    setElements((els) =>
-      els.map((el) =>
-        el.id !== d.id ? el
-          : d.kind === 'move' ? { ...el, x: d.origX + dx, y: d.origY + dy }
-          : { ...el, w: Math.max(10, d.origW + dx), h: Math.max(10, d.origH + dy) },
-      ),
-    )
+    let next
+    if (d.kind === 'move') next = { x: d.orig.x + dx, y: d.orig.y + dy }
+    else if (d.kind === 'resize') next = resized(d.orig, d.corner, dx, dy)
+    else {
+      // angle of the pointer around the element centre; Shift snaps to 15°
+      const [px, py] = toWorld(e)
+      const a = (Math.atan2(py - (d.orig.y + d.orig.h / 2), px - (d.orig.x + d.orig.w / 2)) * 180) / Math.PI
+      let r = d.orig.rotation + a - d.startAngle
+      if (e.shiftKey) r = Math.round(r / 15) * 15
+      next = { rotation: ((r % 360) + 360) % 360 }
+    }
+    setElements((els) => els.map((el) => (el.id === d.id ? { ...el, ...next } : el)))
   }
   const onElementUp = () => {
     const d = drag.current
@@ -92,7 +142,8 @@ export default function Board({ me, elements, strokes, tool, drawColor, drawWidt
     const el = elements.find((x) => x.id === d.id)
     if (!el) return
     if (d.kind === 'move') api.updateElement(el.id, { x: el.x, y: el.y })
-    else api.updateElement(el.id, { w: el.w, h: el.h })
+    else if (d.kind === 'resize') api.updateElement(el.id, { x: el.x, y: el.y, w: el.w, h: el.h })
+    else api.updateElement(el.id, { rotation: el.rotation })
   }
 
   // ---- drop from the dock's resource tray
@@ -130,12 +181,19 @@ export default function Board({ me, elements, strokes, tool, drawColor, drawWidt
             onPointerUp={onElementUp}
           >
             {isDm && (
-              <div className="element-controls">
+              <div className="element-controls" onPointerDown={(e) => e.stopPropagation()}>
                 <span className="element-name">{el.resource?.name}</span>
                 <button onClick={() => api.updateElement(el.id, { z: 'top' })} title="bring to front">▲</button>
                 <button onClick={() => api.updateElement(el.id, { z: 'bottom' })} title="send to back">▼</button>
+                {!!el.rotation && (
+                  <button onClick={() => api.updateElement(el.id, { rotation: 0 })} title="reset rotation">⟲0°</button>
+                )}
               </div>
             )}
+            {isDm && (tool === 'grab' || tool === 'resize') &&
+              CORNERS.map((c) => (
+                <div key={c} className={`resize-handle resize-handle-${c}`} onPointerDown={(e) => onHandleDown(e, el, c)} />
+              ))}
             <ElementContent el={el} version={characterVersion[el.resource?.character_id ?? ''] ?? 0} onOpenSheet={onOpenSheet} />
           </div>
         ))}

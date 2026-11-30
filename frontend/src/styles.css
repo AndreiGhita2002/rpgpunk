@@ -45,7 +45,18 @@ body { font-family: monospace; font-size: 13px; }
 .board-tool-resize .board-element { cursor: nwse-resize; }
 .board-tool-delete .board-element { cursor: not-allowed; }
 .board-tool-draw .board-world { cursor: crosshair; }
-.element-controls { position: absolute; top: 0; right: 0; z-index: 1; display: flex; gap: 2px; background: #fffc; }
+/* corner resize handles (DM, grab/resize tools) */
+.resize-handle { position: absolute; width: 12px; height: 12px; z-index: 2; background: #fff; border: 1px solid #000; }
+.resize-handle-nw { left: 0; top: 0; cursor: nwse-resize; }
+.resize-handle-se { right: 0; bottom: 0; cursor: nwse-resize; }
+.resize-handle-ne { right: 0; top: 0; cursor: nesw-resize; }
+.resize-handle-sw { left: 0; bottom: 0; cursor: nesw-resize; }
+/* iframes/videos would swallow the pointer while moving or resizing */
+.board-tool-grab .board-element > :is(iframe, video, audio),
+.board-tool-resize .board-element > :is(iframe, video, audio),
+.board-tool-rotate .board-element > :is(iframe, video, audio) { pointer-events: none; }
+.board-tool-rotate .board-element { cursor: alias; }
+.element-controls { position: absolute; top: 0; right: 14px; z-index: 1; display: flex; gap: 2px; background: #fffc; }
 .sheet-card { padding: 4px; height: 100%; overflow: auto; }
 .sheet-card-portrait { max-width: 64px; float: right; }
 .sheet-card-stats { display: flex; flex-wrap: wrap; gap: 6px; }
