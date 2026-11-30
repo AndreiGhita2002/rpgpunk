@@ -91,12 +91,13 @@ def finish_character():
     before = copy.deepcopy(c)
     characters.initialise_derived_fields(c)
     changes = characters.diff_changes(before, c)
-    if changes:
-        from .characters import _record_edit, _save_and_broadcast
+    from .characters import _record_edit, _save_and_broadcast, publish_character
 
+    if changes:
         applied = characters.apply_changes(before, changes)
         _record_edit(store, before, applied)
         _save_and_broadcast(store, before)
+    publish_character(store, before)
     user = store.users.update(g.user["id"], {"onboarded": True})
     return jsonify(_me(user))
 

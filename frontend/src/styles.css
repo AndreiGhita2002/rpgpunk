@@ -27,8 +27,9 @@ body { font-family: monospace; font-size: 13px; }
 .topbar-users { flex: 1; display: flex; gap: 8px; justify-content: center; }
 .main-area { flex: 1; display: flex; min-height: 0; }
 .drawer { width: 460px; flex-shrink: 0; overflow: auto; border: 1px solid; padding: 4px; }
-.drawer-hidden { display: none; }
 .log-drawer { width: 340px; display: flex; flex-direction: column; }
+/* !important so drawer-specific display rules (like .log-drawer's flex) can't un-hide it */
+.drawer-hidden { display: none !important; }
 .log-messages { flex: 1; overflow: auto; list-style: none; padding: 0; margin: 0; }
 .dice-builder, .chat-form { display: flex; gap: 4px; padding-top: 4px; }
 .dice-builder input[type=number] { width: 48px; }

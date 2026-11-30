@@ -8,7 +8,7 @@ from .. import characters as model
 from .. import get_store
 from ..auth import login_required
 from ..pdf_import import PdfImportError, import_pdf
-from ..realtime import emit_all, emit_dm
+from ..realtime import emit_all, emit_dm, emit_user
 from . import body
 
 bp = Blueprint("characters", __name__)
@@ -23,6 +23,15 @@ def _on_board(store, character: dict) -> bool:
 
 def can_view(store, user: dict, character: dict) -> bool:
     return user.get("is_dm") or character.get("owner_id") == user["id"] or _on_board(store, character)
+
+
+def is_draft(c: dict) -> bool:
+    """A player's character still in creation: private to its owner until they press "done"."""
+    return bool(c.get("draft"))
+
+
+def listed_for(user: dict, c: dict) -> bool:
+    return not is_draft(c) or c.get("owner_id") == user["id"]
 
 
 def can_edit(user: dict, character: dict) -> bool:
@@ -58,8 +67,9 @@ def _sync_resource_name(store, c: dict) -> None:
         store.resources.update(c["resource_id"], {"name": c.get("handle") or "(unnamed)"})
 
 
-def create_character(store, *, kind: str, owner_id: str | None, created_by: str) -> dict:
+def create_character(store, *, kind: str, owner_id: str | None, created_by: str, draft: bool = False) -> dict:
     sheet = model.blank_sheet(kind=kind, owner_id=owner_id)
+    sheet["draft"] = draft
     c = store.characters.insert(sheet)
     # Every sheet is also a game resource so the DM can drag it onto the board.
     res = store.resources.insert(
@@ -69,11 +79,23 @@ def create_character(store, *, kind: str, owner_id: str | None, created_by: str)
             "character_id": c["id"],
             "created_by": created_by,
             "created_at": time.time(),
-            "tray": True,
+            "tray": not draft,  # drafts only reach the DM's tray once published
         }
     )
     c = store.characters.update(c["id"], {"resource_id": res["id"]})
+    if not draft:
+        emit_dm("resources:changed", {})
+        emit_all("character:created", summary(c))
+    return c
+
+
+def publish_character(store, c: dict) -> dict:
+    """End a draft: the sheet becomes visible to the DM (list + resource tray)."""
+    c = store.characters.update(c["id"], {"draft": False})
+    if c.get("resource_id"):
+        store.resources.update(c["resource_id"], {"tray": True})
     emit_dm("resources:changed", {})
+    emit_all("character:created", summary(c))
     return c
 
 
@@ -97,7 +119,11 @@ def _save_and_broadcast(store, c: dict) -> dict:
     c["updated_at"] = time.time()
     store.characters.replace(c)
     _sync_resource_name(store, c)
-    emit_all("character:updated", {"id": c["id"], "summary": summary(c)})
+    event = {"id": c["id"], "summary": summary(c)}
+    if is_draft(c):
+        emit_user(c["owner_id"], "character:updated", event)
+    else:
+        emit_all("character:updated", event)
     return model.with_derived(c)
 
 
@@ -112,7 +138,7 @@ def get_rules():
 @login_required
 def list_characters():
     store = get_store()
-    chars = store.characters.all()
+    chars = [c for c in store.characters.all() if listed_for(g.user, c)]
     if not g.user.get("is_dm"):
         chars = [c for c in chars if can_view(store, g.user, c)]
     return jsonify([summary(c) for c in chars])
@@ -136,7 +162,9 @@ def new_character():
             abort(409, "you already have a character")
         owner_id, kind = g.user["id"], "pc"
 
-    c = create_character(store, kind=kind, owner_id=owner_id, created_by=g.user["id"])
+    c = create_character(
+        store, kind=kind, owner_id=owner_id, created_by=g.user["id"], draft=not g.user.get("is_dm")
+    )
     if owner_id:
         store.users.update(owner_id, {"character_id": c["id"]})
         emit_all("users:changed", {"id": owner_id})
@@ -144,7 +172,8 @@ def new_character():
         model.set_path(c, "handle", str(data["handle"]))
         store.characters.replace(c)
         _sync_resource_name(store, c)
-    emit_all("character:created", summary(c))
+        if not is_draft(c):
+            emit_all("character:updated", {"id": c["id"], "summary": summary(c)})
     return jsonify(model.with_derived(c)), 201
 
 

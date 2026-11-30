@@ -43,7 +43,8 @@ def test_protected_paths_and_permissions(make_player, dm):
     assert b.patch(f"/api/characters/{cid}", json={"path": "handle", "value": "x"}).status_code == 403
     # DM edits anything
     assert dm.patch(f"/api/characters/{cid}", json={"path": "handle", "value": "Jackie"}).json["handle"] == "Jackie"
-    # once on the board, others can view (not edit)
+    # once finished and on the board, others can view (not edit)
+    assert a.post("/api/me/finish-character").status_code == 200
     rid = dm.get(f"/api/characters/{cid}").json["resource_id"]
     assert dm.post("/api/board/elements", json={"resource_id": rid, "x": 0, "y": 0}).status_code == 201
     r = b.get(f"/api/characters/{cid}")
@@ -75,3 +76,32 @@ def test_finish_character(player):
     assert c["humanity"] == {"current": 48, "max": 48}  # explicit max kept
     # and it's undoable like any other edit
     assert player.post(f"/api/characters/{cid}/undo").json["hp_current"] == 0
+
+
+def test_player_character_is_a_draft_until_finished(player, dm, make_player, sio):
+    other = make_player("Other")
+    sio.get_received()
+    cid = player.post("/api/characters").json["id"]
+    rid = player.get(f"/api/characters/{cid}").json["resource_id"]
+
+    # nobody else can see it while it's being created
+    assert all(c["id"] != cid for c in dm.get("/api/characters").json)
+    assert all(r.get("character_id") != cid for r in dm.get("/api/resources").json)
+    assert dm.post("/api/board/elements", json={"resource_id": rid, "x": 0, "y": 0}).status_code == 409
+    assert any(c["id"] == cid for c in player.get("/api/characters").json)  # the owner can
+
+    # no handle -> can't finish, still hidden
+    assert player.post("/api/me/finish-character").status_code == 400
+    assert all(c["id"] != cid for c in dm.get("/api/characters").json)
+    # can't publish it by editing the flag directly
+    assert player.patch(f"/api/characters/{cid}", json={"path": "draft", "value": False}).status_code == 400
+
+    player.patch(f"/api/characters/{cid}", json={"path": "handle", "value": "Nyx"})
+    assert player.post("/api/me/finish-character").status_code == 200
+    assert any(c["id"] == cid for c in dm.get("/api/characters").json)
+    assert any(r.get("character_id") == cid and r["name"] == "Nyx" for r in dm.get("/api/resources").json)
+    assert dm.post("/api/board/elements", json={"resource_id": rid, "x": 0, "y": 0}).status_code == 201
+    assert other.get(f"/api/characters/{cid}").status_code == 200  # on the board now
+
+    created = [e for e in sio.get_received() if e["name"] == "character:created"]
+    assert len(created) == 1 and created[0]["args"][0]["handle"] == "Nyx"  # only announced on publish

@@ -15,7 +15,7 @@ from typing import Any
 from . import rules
 
 # Top-level keys a client may never write through the edit API.
-PROTECTED_KEYS = {"id", "owner_id", "kind", "resource_id", "created_at", "updated_at", "derived"}
+PROTECTED_KEYS = {"id", "owner_id", "kind", "resource_id", "created_at", "updated_at", "derived", "draft"}
 
 _MISSING = object()
 

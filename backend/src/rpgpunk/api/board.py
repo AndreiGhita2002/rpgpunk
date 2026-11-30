@@ -51,6 +51,10 @@ def place():
     r = store.resources.get(data.get("resource_id", ""))
     if not r:
         abort(400, "no such resource")
+    if r["type"] == "sheet":
+        c = store.characters.get(r.get("character_id") or "")
+        if c and c.get("draft"):
+            abort(409, "that character is still being created")
     z = max([e.get("z", 0) for e in store.board_elements.all()] or [0]) + 1
     el = store.board_elements.insert(
         {
