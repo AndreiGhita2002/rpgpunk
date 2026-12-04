@@ -75,7 +75,7 @@ export const api = {
   board: () => get<{ elements: BoardElement[]; strokes: Stroke[] }>('/api/board'),
   placeElement: (resource_id: string, x: number, y: number) =>
     post<BoardElement>('/api/board/elements', { resource_id, x, y }),
-  updateElement: (id: string, fields: Partial<Pick<BoardElement, 'x' | 'y' | 'w' | 'h' | 'rotation'>> & { z?: number | 'top' | 'bottom' }) =>
+  updateElement: (id: string, fields: Partial<Pick<BoardElement, 'x' | 'y' | 'w' | 'h' | 'rotation' | 'page'>> & { z?: number | 'top' | 'bottom' }) =>
     patch<BoardElement>(`/api/board/elements/${id}`, fields),
   deleteElement: (id: string) => del(`/api/board/elements/${id}`),
   addStroke: (points: [number, number][], width: number, color?: string) =>

@@ -56,3 +56,17 @@ def test_skill_check(player):
     assert chk["base"] == 15 and r["roll"]["label"].endswith("Handgun")
     assert player.post("/api/log/check", json={"character_id": cid, "multi_skill": {"key": "language", "index": 0}}).status_code == 201
     assert player.post("/api/log/check", json={"character_id": cid, "stat": "BODY"}).status_code == 201
+
+
+def test_pdf_page_is_shared(dm, player, sio):
+    r = dm.post("/api/resources", data={"file": (io.BytesIO(b"%PDF-1.4"), "handout.pdf")},
+                content_type="multipart/form-data")
+    el = dm.post("/api/board/elements", json={"resource_id": r.json["id"], "x": 0, "y": 0}).json
+    sio.get_received()
+    assert dm.patch(f"/api/board/elements/{el['id']}", json={"page": 3}).json["page"] == 3
+    for bad in (0, -1, "2", 1.5, True):
+        assert dm.patch(f"/api/board/elements/{el['id']}", json={"page": bad}).status_code == 400
+    assert player.patch(f"/api/board/elements/{el['id']}", json={"page": 1}).status_code == 403
+    assert player.get("/api/board").json["elements"][0]["page"] == 3
+    pushed = [e["args"][0] for e in sio.get_received() if e["name"] == "board:element"]
+    assert pushed and pushed[-1]["page"] == 3

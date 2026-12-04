@@ -92,6 +92,8 @@ export interface BoardElement {
   h: number
   z: number
   rotation: number
+  /** PDFs: 1-based page shown to everyone (DM flips it) */
+  page?: number
 }
 
 export interface Stroke {

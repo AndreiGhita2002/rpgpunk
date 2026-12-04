@@ -77,7 +77,10 @@ def place():
 @bp.patch("/board/elements/<element_id>")
 @dm_required
 def move(element_id: str):
-    """Body: any of ``x, y, w, h, z, rotation``. ``z: "top"|"bottom"`` also works."""
+    """Body: any of ``x, y, w, h, z, rotation, page``. ``z: "top"|"bottom"`` also works.
+
+    ``page`` is the 1-based page a PDF element shows to everyone.
+    """
     store = get_store()
     if not store.board_elements.get(element_id):
         abort(404, "no such element")
@@ -91,6 +94,11 @@ def move(element_id: str):
             fields["z"] = (max(zs) + 1) if data[k] == "top" else (min(zs) - 1)
         else:
             fields[k] = _num(data[k], k)
+    if "page" in data:
+        page = data["page"]
+        if isinstance(page, bool) or not isinstance(page, int) or page < 1:
+            abort(400, "page must be a positive integer")
+        fields["page"] = page
     for k in ("w", "h"):
         if k in fields and fields[k] < 10:
             fields[k] = 10.0

@@ -28,7 +28,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   // per-character change counter; components refetch a sheet when its number bumps
   const [charVersion, setCharVersion] = useState<Record<string, number>>({})
 
-  const [tool, setTool] = useState<Tool>('draw')
+  const [tool, setTool] = useState<Tool>(me.is_dm ? 'grab' : 'draw')
   const [drawColor, setDrawColor] = useState(me.color)
   const [drawWidth, setDrawWidth] = useState(3)
   const [sheetOpen, setSheetOpen] = useState(true)

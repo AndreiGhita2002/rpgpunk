@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
+// pdf.js is big; only load it once a PDF is actually on the board
+const PdfView = lazy(() => import('./PdfView'))
 import type { BoardElement, Me, Sheet, Stroke } from '../types'
 
 export type Tool = 'draw' | 'grab' | 'resize' | 'rotate' | 'delete'
@@ -194,7 +196,15 @@ export default function Board({ me, elements, strokes, tool, drawColor, drawWidt
               CORNERS.map((c) => (
                 <div key={c} className={`resize-handle resize-handle-${c}`} onPointerDown={(e) => onHandleDown(e, el, c)} />
               ))}
-            <ElementContent el={el} version={characterVersion[el.resource?.character_id ?? ''] ?? 0} onOpenSheet={onOpenSheet} />
+            <ElementContent
+              el={el}
+              version={characterVersion[el.resource?.character_id ?? ''] ?? 0}
+              onOpenSheet={onOpenSheet}
+              onPageChange={isDm ? (page) => {
+                setElements((els) => els.map((x) => (x.id === el.id ? { ...x, page } : x)))
+                api.updateElement(el.id, { page })
+              } : undefined}
+            />
           </div>
         ))}
 
@@ -230,7 +240,12 @@ export default function Board({ me, elements, strokes, tool, drawColor, drawWidt
   )
 }
 
-function ElementContent({ el, version, onOpenSheet }: { el: BoardElement; version: number; onOpenSheet: (id: string) => void }) {
+function ElementContent({ el, version, onOpenSheet, onPageChange }: {
+  el: BoardElement
+  version: number
+  onOpenSheet: (id: string) => void
+  onPageChange?: (page: number) => void
+}) {
   const r = el.resource
   if (!r) return <div className="element-missing">missing resource</div>
   switch (r.type) {
@@ -238,6 +253,11 @@ function ElementContent({ el, version, onOpenSheet }: { el: BoardElement; versio
     case 'gif':
       return <img src={r.url} alt={r.name} draggable={false} />
     case 'pdf':
+      return (
+        <Suspense fallback={<span className="hint">loading PDF viewer…</span>}>
+          <PdfView url={r.url!} page={el.page ?? 1} width={el.w} height={el.h} onPageChange={onPageChange} />
+        </Suspense>
+      )
     case 'text':
       return <iframe src={r.url} title={r.name} />
     case 'video':
