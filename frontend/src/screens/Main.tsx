@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api } from '../api'
+import { api, ApiError } from '../api'
 import { useSocket } from '../socket'
 import type { BoardElement, CharacterSummary, LogMessage, Me, Resource, Rules, Stroke, User } from '../types'
 import Board, { type Tool } from '../components/Board'
 import Dock from '../components/Dock'
 import SheetDrawer from '../components/SheetDrawer'
 import LogDrawer from '../components/LogDrawer'
-import AdminPanel from '../components/AdminPanel'
+import CrewDialog from '../components/CrewDialog'
+import { DoubleFrame, Wordmark } from '../theme/primitives'
 import { ProfileForm } from './ProfileSetup'
 
 /**
@@ -97,8 +98,12 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
         })
       },
       'users:deleted': () => api.users().then(setUsers),
+      presence: ({ user_id, online }: { user_id: string; online: boolean }) =>
+        setUsers((us) => us.map((u) => (u.id === user_id ? { ...u, online, last_seen_at: Date.now() / 1000 } : u))),
     },
     loadAll,
+    // dropped by the server: if our session is gone (token re-issued), back to the login screen
+    () => api.me().catch((e) => e instanceof ApiError && e.status === 401 && onLogout()),
   )
 
   // Tools can't stay on a DM-only tool if DM rights are removed mid-session.
@@ -122,16 +127,23 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   return (
     <div className={`screen screen-main ${me.is_dm ? 'is-dm' : 'is-player'}`}>
       <header className="topbar">
-        <span className="topbar-title">RPGpunk</span>
-        <button onClick={() => setSheetOpen((o) => !o)}>{sheetOpen ? '◀ sheet' : '▶ sheet'}</button>
-        <span className="topbar-users">
-          {users.map((u) => (
-            <span key={u.id} className="topbar-user" style={{ color: u.color }}>{u.is_dm ? '★' : ''}{u.name}</span>
-          ))}
-        </span>
-        <button onClick={() => setProfileOpen(true)} style={{ color: me.color }}>{me.name}</button>
-        <button onClick={onLogout}>log out</button>
-        <button onClick={() => setLogOpen((o) => !o)}>{logOpen ? 'log ▶' : 'log ◀'}</button>
+        <div className="topbar-left">
+          <Wordmark />
+          {me.is_dm ? <span className="dm-badge">DM CONSOLE</span> : <span className="topbar-sub">╡ NIGHT CITY ╞</span>}
+        </div>
+        <div className="topbar-right">
+          <span className="presence">
+            {users.filter((u) => u.id !== me.id && u.name).map((u) => (
+              <span key={u.id} className={`presence-user ${u.online ? 'online' : 'offline'}`} style={{ color: u.color }}
+                title={u.online ? 'online' : 'offline'}>
+                {u.online ? '●' : '○'} {u.name}
+              </span>
+            ))}
+          </span>
+          <button className="topbar-me" onClick={() => setProfileOpen(true)} style={{ color: me.color }}>◈ {me.name}</button>
+          {me.is_dm && <button className="crew-btn" onClick={() => setAdminOpen(true)}>CREW &amp; TOKENS</button>}
+          <button className="link-btn" onClick={onLogout}>log out</button>
+        </div>
       </header>
 
       <div className="main-area">
@@ -145,6 +157,10 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
           version={sheetId ? charVersion[sheetId] ?? 0 : 0}
           hidden={!sheetOpen}
         />
+        <button className="drawer-tab drawer-tab-left" onClick={() => setSheetOpen((o) => !o)} aria-expanded={sheetOpen}
+          aria-label={sheetOpen ? 'Collapse character sheet' : 'Open character sheet'}>
+          {sheetOpen ? '◂' : '▸'} {me.is_dm ? 'SHEETS' : 'SHEET'}
+        </button>
         <Board
           me={me}
           elements={elements}
@@ -156,6 +172,10 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
           setElements={setElements}
           onOpenSheet={openSheet}
         />
+        <button className="drawer-tab drawer-tab-right" onClick={() => setLogOpen((o) => !o)} aria-expanded={logOpen}
+          aria-label={logOpen ? 'Collapse game log' : 'Open game log'}>
+          {logOpen ? '▸' : '◂'} LOG
+        </button>
         <LogDrawer me={me} messages={log} hidden={!logOpen} />
       </div>
 
@@ -169,17 +189,21 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
         setDrawWidth={setDrawWidth}
         resources={resources}
         strokes={strokes}
-        onOpenAdmin={() => setAdminOpen(true)}
         onOpenSheet={openSheet}
       />
 
       {adminOpen && me.is_dm && (
-        <AdminPanel me={me} users={users} characters={characters} onClose={() => setAdminOpen(false)} />
+        <CrewDialog me={me} users={users} characters={characters} onClose={() => setAdminOpen(false)} />
       )}
       {profileOpen && (
         <div className="modal-backdrop" onClick={() => setProfileOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <ProfileForm me={me} submitLabel="save" onDone={(m) => { onMeChange(m); setProfileOpen(false) }} />
+          <div onClick={(e) => e.stopPropagation()}>
+            <DoubleFrame className="profile-dialog" title="▸ WHO ARE YOU"
+              right={<button className="frame-close" onClick={() => setProfileOpen(false)} aria-label="Close">✕</button>}>
+              <div className="dialog-body">
+                <ProfileForm me={me} submitLabel="SAVE ▸" onDone={(m) => { onMeChange(m); setProfileOpen(false) }} />
+              </div>
+            </DoubleFrame>
           </div>
         </div>
       )}

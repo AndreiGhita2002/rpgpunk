@@ -8,9 +8,35 @@ Rooms: ``all`` (everyone), ``dm`` (DM accounts), ``players`` (non-DM), ``user:<i
 
 from __future__ import annotations
 
+import threading
+import time
+
+from flask import request
 from flask_socketio import SocketIO, join_room
 
 socketio = SocketIO()
+
+# Presence: which socket belongs to which user. A user is online while they have >= 1 socket.
+_sids: dict[str, str] = {}
+_lock = threading.Lock()
+
+
+def online_user_ids() -> set[str]:
+    with _lock:
+        return set(_sids.values())
+
+
+def _sids_of(user_id: str) -> list[str]:
+    with _lock:
+        return [sid for sid, uid in _sids.items() if uid == user_id]
+
+
+def _touch(user_id: str) -> None:
+    from . import get_store
+
+    store = get_store()
+    if store.users.get(user_id):
+        store.users.update(user_id, {"last_seen_at": time.time()})
 
 
 def _register_handlers() -> None:
@@ -25,9 +51,34 @@ def _register_handlers() -> None:
         join_room("all")
         join_room(f"user:{user['id']}")
         join_room("dm" if user.get("is_dm") else "players")
+        with _lock:
+            was_online = user["id"] in _sids.values()
+            _sids[request.sid] = user["id"]
+        _touch(user["id"])
+        if not was_online:
+            emit_all("presence", {"user_id": user["id"], "online": True})
+
+    @socketio.on("disconnect")
+    def on_disconnect(*_args):
+        with _lock:
+            uid = _sids.pop(request.sid, None)
+            still_online = uid in _sids.values()
+        if uid:
+            _touch(uid)
+            if not still_online:
+                emit_all("presence", {"user_id": uid, "online": False})
 
 
 _register_handlers()
+
+
+def kick_user(user_id: str) -> None:
+    """Disconnect every live socket of a user (their token was reissued or they were deleted)."""
+    for sid in _sids_of(user_id):
+        try:
+            socketio.server.disconnect(sid, namespace="/")
+        except Exception:  # already gone
+            pass
 
 
 def emit_all(event: str, data) -> None:

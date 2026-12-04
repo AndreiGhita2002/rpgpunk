@@ -13,7 +13,6 @@ interface Props {
   setDrawWidth: (w: number) => void
   resources: Resource[]
   strokes: Stroke[]
-  onOpenAdmin: () => void
   onOpenSheet: (characterId: string) => void
 }
 
@@ -73,7 +72,6 @@ export default function Dock(p: Props) {
               <input type="file" multiple hidden onChange={(e) => upload(e.target.files)} />
             </label>
             <button onClick={newNpc}>+ NPC</button>
-            <button onClick={p.onOpenAdmin}>players</button>
             {error && <span className="error">{error}</span>}
           </div>
           <ul className="tray-items">

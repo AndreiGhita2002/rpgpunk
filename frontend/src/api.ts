@@ -44,7 +44,7 @@ export const api = {
   logout: () => post('/api/auth/logout'),
   me: () => get<Me>('/api/me'),
   updateMe: (fields: { name?: string; color?: string }) => patch<Me>('/api/me', fields),
-  finishCharacter: () => post<Me>('/api/me/finish-character'),
+  finishCharacter: (skip = false) => post<Me>('/api/me/finish-character', { skip }),
   users: () => get<User[]>('/api/users'),
   createUser: (fields: { name?: string; is_dm?: boolean }) =>
     post<{ user: User; token: string }>('/api/users', fields),

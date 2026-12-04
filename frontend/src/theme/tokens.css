@@ -1,0 +1,26 @@
+/*
+ * Netrunner HUD design tokens (concept B in the design canvas). Use these variables, nothing else.
+ * Fonts are loaded from Google Fonts in index.html.
+ */
+:root {
+  --bg: #07060c;       /* page */
+  --board: #0a0912;    /* board ground under the dot grid */
+  --panel: #0b0a14;    /* drawers, dialogs */
+  --cell: #10101c;     /* stat cells, cards */
+  --line: #2a2440;     /* dividers, empty bar segments */
+  --text: #e6e1f0;     /* body text */
+  --muted: #a79fbf;    /* labels */
+  --dim: #8a83a6;      /* timestamps, hints (min. 11px) */
+  --magenta: #ff2a6d;  /* player chrome, section rules, ROLL, crits, HP */
+  --cyan: #00f0ff;     /* data values, log frame, maps, active dice chip */
+  --green: #05ffa1;    /* results, humanity, success */
+  --yellow: #ffd319;   /* DM chrome, edit mode, hidden rolls, warnings */
+  --pink: #ff87d7;     /* default player colour */
+
+  /* chrome accent: magenta for players, yellow for the DM (set on .is-dm) */
+  --accent: var(--magenta);
+
+  --font-body: 'Share Tech Mono', ui-monospace, monospace;
+  --font-head: 'Chakra Petch', system-ui, sans-serif;
+}
+.is-dm { --accent: var(--yellow); }

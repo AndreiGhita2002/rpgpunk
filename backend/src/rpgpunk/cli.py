@@ -12,7 +12,7 @@ import argparse
 import os
 
 from . import create_app, get_store
-from .auth import create_user, reissue_token
+from .auth import create_user, format_token, reissue_token
 from .realtime import socketio
 
 
@@ -49,12 +49,12 @@ def main(argv: list[str] | None = None) -> None:
         store = get_store()
         if args.cmd == "create-user":
             user, token = create_user(store, name=args.name, is_dm=args.dm)
-            print(f"{'DM' if args.dm else 'player'} {user['id']}  token: {token}")
+            print(f"{'DM' if args.dm else 'player'} {user['id']}  token: {format_token(token)}")
         elif args.cmd == "reissue":
             user = _find_user(store, args.user)
             if not user:
                 raise SystemExit(f"no user {args.user!r}")
-            print(f"{user['name'] or user['id']}  new token: {reissue_token(store, user['id'])}")
+            print(f"{user['name'] or user['id']}  new token: {format_token(reissue_token(store, user['id']))}")
         elif args.cmd == "users":
             for u in store.users.all():
                 print(f"{u['id']}  {'DM ' if u.get('is_dm') else '   '} {u.get('name') or '(no name)'}  {u.get('color')}")

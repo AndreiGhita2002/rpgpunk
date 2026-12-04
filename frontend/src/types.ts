@@ -7,6 +7,11 @@ export interface User {
   color: string
   is_dm: boolean
   character_id: string | null
+  online?: boolean
+  /** DM only */
+  last_seen_at?: number | null
+  token_last4?: string | null
+  onboarded?: boolean
 }
 
 export interface Me extends User {

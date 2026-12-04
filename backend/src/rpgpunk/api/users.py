@@ -2,26 +2,65 @@ from __future__ import annotations
 
 import copy
 import re
+import threading
+import time
+from collections import deque
 
-from flask import Blueprint, abort, g, jsonify, session
+from flask import Blueprint, abort, current_app, g, jsonify, request, session
 
 from .. import characters, get_store
 from ..auth import (
     create_user,
     dm_required,
     find_by_token,
+    format_token,
     login_required,
     login_session,
     public_user,
     reissue_token,
 )
-from ..realtime import emit_all
+from ..realtime import emit_all, kick_user, online_user_ids
 from . import body
 
 bp = Blueprint("users", __name__)
 
 HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 MAX_NAME = 40
+
+# Wrong tokens: at most LOGIN_TRIES per LOGIN_WINDOW seconds per IP.
+LOGIN_TRIES = 10
+LOGIN_WINDOW = 60.0
+_login_lock = threading.Lock()
+
+
+def _login_failures() -> dict[str, deque]:
+    return current_app.extensions.setdefault("rpgpunk_login_failures", {})
+
+
+def _too_many_failures(ip: str) -> bool:
+    now = time.monotonic()
+    with _login_lock:
+        q = _login_failures().setdefault(ip, deque())
+        while q and now - q[0] > LOGIN_WINDOW:
+            q.popleft()
+        return len(q) >= LOGIN_TRIES
+
+
+def _record_failure(ip: str) -> None:
+    with _login_lock:
+        _login_failures().setdefault(ip, deque()).append(time.monotonic())
+
+
+def crew_user(user: dict) -> dict:
+    """What the DM sees in the crew dialog. The token itself is never stored, only its last 4."""
+    out = public_user(user)
+    out.update(
+        online=user["id"] in online_user_ids(),
+        last_seen_at=user.get("last_seen_at"),
+        token_last4=user.get("token_last4"),
+        onboarded=bool(user.get("onboarded")),
+    )
+    return out
 
 
 def _me(user: dict) -> dict:
@@ -49,10 +88,14 @@ def _validate_profile(data: dict) -> dict:
 
 @bp.post("/auth/login")
 def login():
+    ip = request.remote_addr or "?"
+    if _too_many_failures(ip):
+        abort(429, "too many tries, wait a minute")
     data = body()
     user = find_by_token(get_store(), data.get("token", ""))
     if not user:
-        abort(401, "unknown access token")
+        _record_failure(ip)
+        abort(401, "unknown or revoked token")
     login_session(user)
     return jsonify(_me(user))
 
@@ -81,14 +124,20 @@ def update_me():
 @bp.post("/me/finish-character")
 @login_required
 def finish_character():
-    """End of character creation: start at full HP / Humanity / Luck (unless set) and go to the board."""
+    """End of character creation: start at full HP / Humanity / Luck (unless set) and go to the board.
+
+    ``{"skip": true}`` ("skip for now") is allowed with an empty sheet: it gets the player's name
+    as its handle so it isn't an anonymous draft, and stays editable later.
+    """
     store = get_store()
     c = store.characters.get(g.user.get("character_id") or "")
     if not c:
         abort(400, "create a character first")
-    if not c.get("handle"):
-        abort(400, "give your character a handle first")
     before = copy.deepcopy(c)
+    if not c.get("handle"):
+        if not body().get("skip"):
+            abort(400, "give your character a handle first")
+        c["handle"] = g.user.get("name") or "unnamed"
     characters.initialise_derived_fields(c)
     changes = characters.diff_changes(before, c)
     from .characters import _record_edit, _save_and_broadcast, publish_character
@@ -105,7 +154,10 @@ def finish_character():
 @bp.get("/users")
 @login_required
 def list_users():
-    return jsonify([public_user(u) for u in get_store().users.all()])
+    online = online_user_ids()
+    if g.user.get("is_dm"):
+        return jsonify([crew_user(u) for u in get_store().users.all()])
+    return jsonify([{**public_user(u), "online": u["id"] in online} for u in get_store().users.all()])
 
 
 # ----------------------------------------------------------------------------- DM admin
@@ -119,7 +171,7 @@ def add_user():
     user, token = create_user(get_store(), is_dm=bool(data.get("is_dm")), **fields)
     emit_all("users:changed", public_user(user))
     # The plain token is only ever returned here and from /reissue.
-    return jsonify(user=public_user(user), token=token), 201
+    return jsonify(user=crew_user(user), token=format_token(token)), 201
 
 
 @bp.patch("/users/<user_id>")
@@ -150,10 +202,13 @@ def edit_user(user_id: str):
 @bp.post("/users/<user_id>/reissue")
 @dm_required
 def reissue(user_id: str):
-    token = reissue_token(get_store(), user_id)
+    store = get_store()
+    token = reissue_token(store, user_id)
     if not token:
         abort(404, "no such user")
-    return jsonify(token=token)
+    kick_user(user_id)  # their open tabs drop to the login screen
+    emit_all("users:changed", public_user(store.users.get(user_id)))
+    return jsonify(token=format_token(token))
 
 
 @bp.delete("/users/<user_id>")
@@ -167,5 +222,6 @@ def delete_user(user_id: str):
     # Their character stays (the DM can reassign or delete it) but loses its owner.
     for c in store.characters.find(owner_id=user_id):
         store.characters.update(c["id"], {"owner_id": None})
+    kick_user(user_id)
     emit_all("users:deleted", {"id": user_id})
     return jsonify(ok=True)

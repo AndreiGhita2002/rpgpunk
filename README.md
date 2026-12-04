@@ -44,7 +44,15 @@ Tests: `make test`. The PDF import test needs `RTG-CPR-CharacterSheet-Fillable.p
 
 ## Frontend structure (for styling)
 
-`src/styles.css` is structural only. Everything has a class to hook into:
+The look is the "Netrunner HUD" (concept B of the design canvas):
+
+- `src/theme/tokens.css` — colour and font variables (`--bg`, `--magenta`, `--cyan`, …). `--accent` is magenta
+  for players and yellow for the DM (`.is-dm`).
+- `src/theme/hud.css` — the look, applied to the class hooks below.
+- `src/theme/primitives.tsx` — `DoubleFrame`, `SectionRule`, `SegBar`, `Pips`, `SlantButton`, `Wordmark`.
+- `src/styles.css` — structural only (layout, sizes).
+
+Everything has a class to hook into:
 
 | area | root class |
 |---|---|
@@ -54,6 +62,7 @@ Tests: `make test`. The PDF import test needs `RTG-CPR-CharacterSheet-Fillable.p
 | board | `.board.board-tool-{none,draw,grab,resize,rotate,delete}` (+ `.board-editing` while the DM has an element tool) → `.board-world`, `.board-element-{image,gif,pdf,sheet,…}`, `.resize-handle-{nw,ne,sw,se}`, `.element-controls`, `.board-strokes` |
 | dock | `.dock` → `.dock-tools .tool.active`, `.dock-tray .tray-item-{type}` |
 | sheet inputs | `.field.field-{text,number,textarea,checkbox}`, `.field-readonly`, `.derived`, `.skill-basic` |
-| onboarding | `.screen-login`, `.screen-profile`, `.screen-create` |
+| onboarding | `.screen-onboard` → `.onboard-panel`, `.token-input`, `.token-cells`, `.swatch`, `.choice-card`, `.connected-bar` |
+| dialogs | `.crew-dialog` (`.crew-row`, `.crew-token`), `.profile-dialog` |
 
 Every sheet input also carries `data-path="stats.REF"` etc.

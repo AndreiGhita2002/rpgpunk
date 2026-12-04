@@ -1,33 +1,31 @@
 /*
  * Structural CSS only: layout of the main screen (board / drawers / dock) and the bare minimum
- * for things to be usable. All the actual look & feel is meant to be replaced.
+ * for things to be usable. Colours, fonts and frames live in theme/ (tokens.css + hud.css).
  *
  * Main layout:  .screen-main > .topbar, .main-area (> .drawer-left, .board, .drawer-right), .dock
  */
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; }
-body { font-family: monospace; font-size: 13px; }
 
-.error { color: red; }
-.hint { opacity: 0.6; }
 .derived { font-weight: bold; }
-.warn { color: orangered; }
 
-/* --- onboarding screens */
-.screen-login, .screen-profile { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; }
-.login-form, .profile-form { display: flex; flex-direction: column; gap: 8px; min-width: 260px; }
-.login-form label, .profile-form label { display: flex; flex-direction: column; }
-.color-inputs { display: flex; gap: 4px; }
-.screen-create { height: 100%; overflow: auto; padding: 8px; }
+/* --- onboarding screens (screens/OnboardShell.tsx) */
+.screen-onboard { position: relative; min-height: 100%; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 32px; }
+.onboard-column { position: relative; width: 100%; max-width: 680px; display: flex; flex-direction: column; gap: 18px; }
+.onboard-column.onboard-wide { max-width: 1100px; }
+.onboard-body { display: flex; flex-direction: column; gap: 16px; }
+.login-form, .profile-form { display: flex; flex-direction: column; gap: 12px; }
 .create-header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 
 /* --- main layout */
 .screen-main { display: flex; flex-direction: column; height: 100%; }
-.topbar { display: flex; gap: 8px; align-items: center; padding: 4px; border-bottom: 1px solid; }
-.topbar-users { flex: 1; display: flex; gap: 8px; justify-content: center; }
+.topbar { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-shrink: 0; }
+.topbar-left, .topbar-right, .presence { display: flex; gap: 14px; align-items: center; }
 .main-area { flex: 1; display: flex; min-height: 0; }
-.drawer { width: 460px; flex-shrink: 0; overflow: auto; border: 1px solid; padding: 4px; }
-.log-drawer { width: 340px; display: flex; flex-direction: column; }
+.drawer { width: 420px; flex-shrink: 0; overflow: auto; }
+.log-drawer { width: 320px; display: flex; flex-direction: column; }
+.drawer-tab { flex-shrink: 0; width: 28px; writing-mode: vertical-rl; }
+.drawer-tab-left { transform: rotate(180deg); }
 /* !important so drawer-specific display rules (like .log-drawer's flex) can't un-hide it */
 .drawer-hidden { display: none !important; }
 .log-messages { flex: 1; overflow: auto; list-style: none; padding: 0; margin: 0; }
@@ -63,7 +61,7 @@ body { font-family: monospace; font-size: 13px; }
 .board-tool-rotate .board-element > :is(iframe, video, audio) { pointer-events: none; }
 .board-tool-rotate .board-element { cursor: alias; }
 .element-controls { position: absolute; top: 0; right: 14px; z-index: 1; display: flex; gap: 2px; background: #fffc; }
-.sheet-card { background: #fff; padding: 4px; height: 100%; overflow: auto; }
+.sheet-card { padding: 4px; height: 100%; overflow: auto; }
 .sheet-card-portrait { max-width: 64px; float: right; }
 .sheet-card-stats { display: flex; flex-wrap: wrap; gap: 6px; }
 
@@ -98,5 +96,5 @@ body { font-family: monospace; font-size: 13px; }
 
 /* --- modals */
 .modal-backdrop { position: fixed; inset: 0; background: #0008; display: flex; align-items: center; justify-content: center; z-index: 200000; }
-.modal { background: #fff; padding: 12px; max-height: 90vh; overflow: auto; min-width: 400px; }
+.modal { padding: 12px; max-height: 90vh; overflow: auto; min-width: 400px; }
 .modal header { display: flex; justify-content: space-between; }

@@ -33,7 +33,7 @@ export default function App() {
 
   if (me === undefined || !rules) return <div className="screen screen-loading">loading…</div>
   if (me === null) return <Login onLogin={setMe} />
-  if (me.needs_profile) return <ProfileSetup me={me} onDone={setMe} />
+  if (me.needs_profile) return <ProfileSetup me={me} onDone={setMe} onLogout={logout} />
   if (me.needs_character) return <CharacterCreate me={me} rules={rules} onDone={refreshMe} onLogout={logout} />
   return <Main me={me} rules={rules} onMeChange={setMe} onLogout={logout} />
 }

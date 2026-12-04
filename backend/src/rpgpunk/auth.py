@@ -17,8 +17,9 @@ from flask import abort, g, session
 from .store import Store
 
 TOKEN_LENGTH = 16
-# No 0/O/1/l/I so tokens can be read out loud / copied off a phone.
-_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
+# Upper case without the look-alikes 0/O/1/I, so tokens can be read out loud / copied off a phone.
+# Shown as XXXX-XXXX-XXXX-XXXX; case, dashes and spaces are ignored when logging in.
+_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 DEFAULT_COLOR = "#00ff9f"
 
@@ -27,15 +28,37 @@ def generate_token() -> str:
     return "".join(secrets.choice(_ALPHABET) for _ in range(TOKEN_LENGTH))
 
 
+def _compact(token: str) -> str:
+    return "".join(ch for ch in token if ch not in "- \t\r\n")
+
+
+def normalize_token(token: str) -> str:
+    return _compact(token).upper()
+
+
+def format_token(token: str) -> str:
+    t = normalize_token(token)
+    return "-".join(t[i : i + 4] for i in range(0, len(t), 4))
+
+
 def hash_token(token: str) -> str:
-    return hashlib.sha256(token.strip().encode()).hexdigest()
+    return hashlib.sha256(normalize_token(token).encode()).hexdigest()
+
+
+def _legacy_hash(token: str) -> str:
+    # Tokens issued before 2026-12 were mixed case and hashed as typed; keep accepting them.
+    return hashlib.sha256(_compact(token).encode()).hexdigest()
+
+
+def _token_fields(token: str) -> dict:
+    return {"token_hash": hash_token(token), "token_last4": normalize_token(token)[-4:]}
 
 
 def create_user(store: Store, *, name: str = "", is_dm: bool = False, color: str = DEFAULT_COLOR) -> tuple[dict, str]:
     token = generate_token()
     user = store.users.insert(
         {
-            "token_hash": hash_token(token),
+            **_token_fields(token),
             "token_version": 1,
             "name": name,
             "color": color,
@@ -52,14 +75,14 @@ def reissue_token(store: Store, user_id: str) -> str | None:
     if not user:
         return None
     token = generate_token()
-    store.users.update(user_id, {"token_hash": hash_token(token), "token_version": user.get("token_version", 1) + 1})
+    store.users.update(user_id, {**_token_fields(token), "token_version": user.get("token_version", 1) + 1})
     return token
 
 
 def find_by_token(store: Store, token: str) -> dict | None:
-    if not isinstance(token, str) or not token.strip():
+    if not isinstance(token, str) or not _compact(token):
         return None
-    return store.users.find_one(token_hash=hash_token(token))
+    return store.users.find_one(token_hash=hash_token(token)) or store.users.find_one(token_hash=_legacy_hash(token))
 
 
 def public_user(user: dict) -> dict:
