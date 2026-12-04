@@ -232,6 +232,17 @@ def test_assigning_a_sheet_keeps_the_old_one(app, dm, player, make_player, store
     tray = {r["character_id"] for r in dm.get("/api/resources").json if r["type"] == "sheet"}
     assert {old, new["id"]} <= tray
 
+    # handing V's current sheet to Rook takes it off V (back to character creation); nothing is deleted
+    other.post("/api/characters", json={"handle": "Rook"})
+    other.post("/api/me/finish-character", json={})
+    assert dm.patch(f"/api/users/{rook_id}", json={"character_id": new["id"]}).status_code == 200
+    assert store.users.get(pid)["character_id"] is None
+    assert player.get("/api/me").json["needs_character"] is True
+    assert other.get("/api/me").json["character_id"] == new["id"]
+    toks = {e["token"]["user_id"]: e["token"]["handle"] for e in dm.get("/api/board").json["elements"] if e.get("token")}
+    assert toks == {pid: "", rook_id: "Ghost"}
+    assert {old, new["id"]} <= {c["id"] for c in dm.get("/api/characters").json}
+
 
 def test_clear_mine(dm, player, make_player):
     other = make_player("Rook", "#87d7ff")

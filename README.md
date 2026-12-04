@@ -60,7 +60,8 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   dock has a PCS tab (every player's token, whether it's on the board, plus PC sheet cards); a player has one
   token, so placing theirs again moves it. Players can drag their own token (PATCH `x`/`y` only), nothing else.
   Selecting a PC token gives the DM a sheet picker: it sets the player's `character_id` (as CREW & TOKENS
-  does), and the old sheet stays. Sheets are only ever deleted from the sheet drawer's explicit delete; the
+  does), and the old sheet stays. A sheet is one player's character at a time: giving it to someone else
+  (after a confirm) sends its previous player back to character creation. Sheets are only ever deleted from the sheet drawer's explicit delete; the
   DM sees every PC sheet under PCS, including characters still in creation (marked DRAFT, not placeable).
   `hidden` elements go to the DM only; un-hiding one reaches players as if just placed. `z: "up"|"down"`
   moves one place and renumbers the stack. Keys (board or dock focused, never while typing): D draw,

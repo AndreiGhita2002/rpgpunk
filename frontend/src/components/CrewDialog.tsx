@@ -90,7 +90,12 @@ export default function CrewDialog({ me, users, characters, onClose }: {
                   <div className="crew-more">
                     {!u.is_dm && (
                       <label>sheet{' '}
-                        <select value={u.character_id ?? ''} onChange={(e) => run(() => api.editUser(u.id, { character_id: e.target.value || null }))}>
+                        <select value={u.character_id ?? ''} onChange={(e) => {
+                          const cid = e.target.value
+                          const holder = users.find((o) => o.id !== u.id && o.character_id === cid)
+                          if (!cid || !holder || confirm(`This is ${holder.name}'s character right now. Give it to ${u.name}? ${holder.name} goes back to character creation (no sheet is deleted).`))
+                            run(() => api.editUser(u.id, { character_id: cid || null }))
+                        }}>
                           <option value="">—</option>
                           {characters.filter((c) => !c.draft || c.owner_id === u.id).map((c) => (
                             <option key={c.id} value={c.id}>{c.kind === 'npc' ? '[NPC] ' : ''}{c.handle || '(unnamed)'}{c.draft ? ' [draft]' : ''}</option>

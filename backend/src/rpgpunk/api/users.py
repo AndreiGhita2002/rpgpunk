@@ -199,7 +199,15 @@ def edit_user(user_id: str):
         if cid:
             store.characters.update(cid, {"owner_id": user_id, "kind": "pc"})
             fields["onboarded"] = True  # the DM handed them a ready-made character
+    # A sheet is one player's character at a time: whoever had it loses it (and goes back to character
+    # creation; their token stays and shows whatever they make next).
+    previous = [u for u in store.users.find(character_id=fields["character_id"]) if u["id"] != user_id] if fields.get("character_id") else []
+    for prev in previous:
+        store.users.update(prev["id"], {"character_id": None})
     user = store.users.update(user_id, fields)
+    for prev in previous:
+        emit_all("users:changed", {"id": prev["id"]})
+        emit_pc_tokens(store, prev["id"])
     emit_all("users:changed", public_user(user))
     if fields.get("character_id"):
         ensure_pc_token(store, user)

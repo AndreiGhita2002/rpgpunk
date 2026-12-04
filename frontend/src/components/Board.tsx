@@ -514,7 +514,12 @@ function SelectionToolbar({ el, view, users, characters, onOpenSheet }: {
       {player && (
         <select className="toolbar-sheet" aria-label={`${player.name}'s sheet`} title={`${player.name}'s sheet: pick one to make it their character`}
           value={player.character_id ?? ''}
-          onChange={(e) => e.target.value && api.editUser(player.id, { character_id: e.target.value })}>
+          onChange={(e) => {
+            const cid = e.target.value
+            const holder = users.find((u) => u.id !== player.id && u.character_id === cid)
+            if (cid && (!holder || confirm(`This is ${holder.name}'s character right now. Give it to ${player.name}? ${holder.name} goes back to character creation (no sheet is deleted).`)))
+              api.editUser(player.id, { character_id: cid })
+          }}>
           {!player.character_id && <option value="">— no sheet —</option>}
           {pcSheets.map((c) => (
             <option key={c.id} value={c.id}>
