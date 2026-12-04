@@ -54,8 +54,9 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   view (not edit) another character's sheet only while it's on the board (and not hidden).
 - **Board**: an 8000×8000 world with pan (drag empty space, space-drag or middle mouse) and zoom (wheel or
   pinch, 25–400%); the view is remembered per browser. Elements show a resource (images with `map: true` get
-  the cyan MAP frame) or are tokens (`token: {kind: pc|enemy}`). A PC token is a square framed in its player's colour showing
-  the character's portrait (or initial); every player gets one automatically when their character is done
+  the cyan MAP frame) or are tokens (`token: {kind: pc|enemy}`). A PC token is a one-cell square framed in its player's colour
+  showing the character's portrait (or initial) over a health bar (green; yellow when seriously wounded;
+  magenta at 0 HP), which follows the sheet live; every player gets one automatically when their character is done
   (or the DM assigns one), once — `pc_token_placed` on the user stops a deleted token coming back. The DM's
   dock has a PCS tab (every player's token, whether it's on the board, plus PC sheet cards); a player has one
   token, so placing theirs again moves it. Players can drag their own token (PATCH `x`/`y` only), nothing else.

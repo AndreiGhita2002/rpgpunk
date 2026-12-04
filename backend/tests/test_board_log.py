@@ -123,7 +123,7 @@ def test_hidden_sheet_stays_private(dm, player, make_player):
 def test_tokens_and_stacking(dm, player, store):
     pid = store.users.find_one(name="V")["id"]
     a = dm.post("/api/board/elements", json={"token": {"kind": "pc", "user_id": pid}, "x": 1, "y": 2}).json
-    assert a["token"] == {"kind": "pc", "label": "", "user_id": pid, "handle": "", "portrait": None}
+    assert a["token"] == {"kind": "pc", "label": "", "user_id": pid, "handle": "", "portrait": None, "hp": None}
     assert a["w"] == 32 and a["resource"] is None  # one board grid cell
     b = dm.post("/api/board/elements", json={"token": {"kind": "enemy", "label": "ganger"}, "x": 0, "y": 0}).json
     c = dm.post("/api/board/elements", json={"token": {"kind": "enemy"}, "x": 0, "y": 0}).json
@@ -158,6 +158,8 @@ def test_pc_token_is_automatic_and_player_movable(app, dm, player, make_player, 
     assert player.post("/api/me/finish-character", json={}).status_code == 200
     (tok,) = dm.get("/api/board").json["elements"]
     assert tok["token"]["user_id"] == pid and tok["token"]["handle"] == "Nyx"
+    hp = tok["token"]["hp"]
+    assert hp["max"] > 0 and hp["current"] == hp["max"] and 0 < hp["seriously_wounded"] < hp["max"]
 
     # the owner can move it, nothing else
     assert player.patch(f"/api/board/elements/{tok['id']}", json={"x": 300, "y": 400}).json["x"] == 300
@@ -186,6 +188,13 @@ def test_pc_token_is_automatic_and_player_movable(app, dm, player, make_player, 
     assert dm.patch(f"/api/characters/{cid}", json={"changes": [{"path": "image", "value": url}]}).status_code == 200
     got = [e["args"][0] for e in sio_events.get_received() if e["name"] == "board:element"]
     assert got and got[-1]["token"]["portrait"] == url
+
+    # damage shows on the token's health bar straight away
+    dm_sio2 = socketio.test_client(app, flask_test_client=dm)
+    dm_sio2.get_received()
+    player.patch(f"/api/characters/{cid}", json={"path": "hp_current", "value": 3})
+    got = [e["args"][0] for e in dm_sio2.get_received() if e["name"] == "board:element"]
+    assert got and got[-1]["token"]["hp"]["current"] == 3
 
     # a token the DM removes isn't brought back
     dm.delete(f"/api/board/elements/{tok['id']}")

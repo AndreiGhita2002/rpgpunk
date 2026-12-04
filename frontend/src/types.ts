@@ -116,6 +116,8 @@ export interface BoardToken {
   /** pc tokens: the player's character (empty / null until it has them) */
   handle?: string
   portrait?: string | null
+  /** pc tokens: the character's HP, for the health bar (null without a finished sheet) */
+  hp?: { current: number; max: number; seriously_wounded: number } | null
 }
 
 export interface BoardElement {

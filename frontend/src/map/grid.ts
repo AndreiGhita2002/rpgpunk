@@ -178,3 +178,54 @@ export const LAYERS: [LayerId, string][] = [
   ['draw', 'Drawing'], ['props', 'Props'], ['edges', 'Edges'], ['grid', 'Grid'], ['images', 'Images'], ['tiles', 'Tiles'],
 ]
 export const ALL_LAYERS: Record<LayerId, boolean> = { draw: true, props: true, edges: true, grid: true, images: true, tiles: true }
+
+/** Brush sizes in cells (N x N). */
+export const BRUSH_SIZES = [1, 2, 3, 5]
+
+/** The cells an N x N brush covers around cell c,r (centred; even sizes reach right / down), inside the map. */
+export function brushCells(m: GridMap, c: number, r: number, size: number): [number, number][] {
+  const c0 = c - Math.floor((size - 1) / 2), r0 = r - Math.floor((size - 1) / 2)
+  const out: [number, number][] = []
+  for (let cc = Math.max(0, c0); cc < Math.min(m.cols, c0 + size); cc++)
+    for (let rr = Math.max(0, r0); rr < Math.min(m.rows, r0 + size); rr++) out.push([cc, rr])
+  return out
+}
+
+/**
+ * Bucket fill: the cells connected to c,r (sideways, not diagonally) with the same floor, or no
+ * floor, as c,r. Any edge on the line between two cells (a wall, door, ...) stops it, so filling
+ * inside a walled room stays in the room.
+ */
+export function fillRegion(m: GridMap, c: number, r: number): [number, number][] {
+  const want = m.tiles[cellKey(c, r)]
+  const seen = new Set([cellKey(c, r)])
+  const out: [number, number][] = []
+  const stack: [number, number][] = [[c, r]]
+  while (stack.length) {
+    const [cc, rr] = stack.pop()!
+    out.push([cc, rr])
+    // neighbour, and the edge between it and this cell
+    const next: [number, number, string][] = [
+      [cc + 1, rr, `v:${cc + 1}:${rr}`], [cc - 1, rr, `v:${cc}:${rr}`],
+      [cc, rr + 1, `h:${cc}:${rr + 1}`], [cc, rr - 1, `h:${cc}:${rr}`],
+    ]
+    for (const [nc, nr, edge] of next) {
+      const k = cellKey(nc, nr)
+      if (nc < 0 || nr < 0 || nc >= m.cols || nr >= m.rows || seen.has(k) || m.edges[edge] || m.tiles[k] !== want) continue
+      seen.add(k)
+      stack.push([nc, nr])
+    }
+  }
+  return out
+}
+
+/** Set a floor or a prop on many cells; returns the same map if nothing changed. */
+export function paintCells(m: GridMap, cells: [number, number][], brush: FloorId | PropId): GridMap {
+  const layer = isProp(brush) ? 'props' : 'tiles'
+  const src: Record<string, string> = m[layer]
+  const changed = cells.filter(([c, r]) => src[cellKey(c, r)] !== brush)
+  if (!changed.length) return m
+  const next = { ...src }
+  for (const [c, r] of changed) next[cellKey(c, r)] = brush
+  return { ...m, [layer]: next }
+}

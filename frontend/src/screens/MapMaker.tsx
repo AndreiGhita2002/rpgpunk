@@ -4,7 +4,7 @@ import type { Resource } from '../types'
 import { SectionRule, SlantButton, Wordmark } from '../theme/primitives'
 import GridMapView from '../map/GridMapView'
 import {
-  ALL_LAYERS, CELL, cellAt, cellKey, cellLabel, counts, EDGES, edgeAt, edgeLine, emptyMap, FLOORS, imageAt, isProp, LAYERS,
+  ALL_LAYERS, BRUSH_SIZES, brushCells, CELL, cellAt, fillRegion, paintCells, cellKey, cellLabel, counts, EDGES, edgeAt, edgeLine, emptyMap, FLOORS, imageAt, LAYERS,
   MAX_CELLS, MIN_CELLS, PROPS,
   resizeMap, sizeLabel,
   type EdgeId, type FloorId, type GridMap, type LayerId, type MapImage, type PropId,
@@ -75,6 +75,8 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
 
   const [mode, setMode] = useState<Mode>('tile')
   const [brush, setBrush] = useState<FloorId | PropId>('street')
+  const [tileTool, setTileTool] = useState<'paint' | 'fill'>('paint')
+  const [brushSize, setBrushSize] = useState(1)
   const [edgeType, setEdgeType] = useState<EdgeId>('wall')
   const [asset, setAsset] = useState<string | null>(null)
   const [snapImages, setSnapImages] = useState(true)
@@ -203,9 +205,9 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
   const applyAt = (m: GridMap, x: number, y: number, g: Gesture): GridMap => {
     const cell = cellAt(m, x, y)
     const k = cell && cellKey(...cell)
-    if (mode === 'tile' && k) {
-      if (isProp(brush)) return m.props[k] === brush ? m : { ...m, props: { ...m.props, [k]: brush } }
-      return m.tiles[k] === brush ? m : { ...m, tiles: { ...m.tiles, [k]: brush as FloorId } }
+    if (mode === 'tile' && cell) {
+      const cells = tileTool === 'fill' ? fillRegion(m, ...cell) : brushCells(m, ...cell, brushSize)
+      return paintCells(m, cells, brush)
     }
     if (mode === 'edge') {
       const key = edgeAt(m, x, y, edgeTol, g.orient)
@@ -290,7 +292,7 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
     const p = toMap(e)
     setHover(p)
     const g = gesture.current
-    if (!g) return
+    if (!g || (mode === 'tile' && tileTool === 'fill')) return // a fill is one click
     const m = mapRef.current
     if (mode === 'image') {
       if (g.move) {
@@ -412,7 +414,23 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
       const [x1, y1, x2, y2] = edgeLine(key)
       return <line className="mm-hover-edge" x1={x1} y1={y1} x2={x2} y2={y2} stroke={col} strokeWidth={4} />
     }
-    if ((mode === 'tile' || mode === 'erase') && hoverCell) {
+    if (mode === 'tile' && hoverCell) {
+      // what a click would paint: the brush's square, or the region a fill would flood
+      const cells = tileTool === 'fill' ? fillRegion(map, ...hoverCell) : brushCells(map, ...hoverCell, brushSize)
+      if (tileTool === 'fill') {
+        return (
+          <g className="mm-fill-preview" pointerEvents="none">
+            {cells.map(([c, r]) => <rect key={`${c},${r}`} x={c * CELL} y={r * CELL} width={CELL} height={CELL} fill={col} fillOpacity={0.12} />)}
+            <rect className="mm-hover-cell" x={hoverCell[0] * CELL + 1} y={hoverCell[1] * CELL + 1} width={CELL - 2} height={CELL - 2} stroke={col} />
+          </g>
+        )
+      }
+      const cs = cells.map(([c]) => c), rs = cells.map(([, r]) => r)
+      const c0 = Math.min(...cs), r0 = Math.min(...rs)
+      return <rect className="mm-hover-cell" x={c0 * CELL + 1} y={r0 * CELL + 1}
+        width={(Math.max(...cs) - c0 + 1) * CELL - 2} height={(Math.max(...rs) - r0 + 1) * CELL - 2} stroke={col} />
+    }
+    if (mode === 'erase' && hoverCell) {
       return <rect className="mm-hover-cell" x={hoverCell[0] * CELL + 1} y={hoverCell[1] * CELL + 1} width={CELL - 2} height={CELL - 2} stroke={col} />
     }
     return null
@@ -457,6 +475,25 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
           <div className="mm-palette">
             {mode === 'tile' && (
               <>
+                <SectionRule title="TOOL" />
+                <div className="mm-swatches mm-tile-tools" role="radiogroup" aria-label="Tile tool">
+                  {([['paint', '▦', 'Paint', 'click or drag to paint cells'], ['fill', '◪', 'Fill', 'flood a connected area of the same floor; walls and doors stop it']] as const).map(([t, glyph, label, title]) => (
+                    <button key={t} role="radio" aria-checked={tileTool === t} className={`mm-pick ${tileTool === t ? 'on' : ''}`} title={title} onClick={() => setTileTool(t)}>
+                      <span className="mm-prop-sw">{glyph}</span><span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+                {tileTool === 'paint' && (
+                  <>
+                    <SectionRule title="BRUSH" />
+                    <div className="mm-widths mm-brush-sizes" role="radiogroup" aria-label="Brush size">
+                      {BRUSH_SIZES.map((n) => (
+                        <button key={n} role="radio" aria-checked={brushSize === n} className={`mm-pick ${brushSize === n ? 'on' : ''}`}
+                          title={`${n}×${n} cells`} onClick={() => setBrushSize(n)}>{n}×{n}</button>
+                      ))}
+                    </div>
+                  </>
+                )}
                 <SectionRule title="FLOORS" />
                 <div className="mm-swatches">
                   {(Object.keys(FLOORS) as FloorId[]).map((t) => (
@@ -475,7 +512,9 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
                     </button>
                   ))}
                 </div>
-                <p className="hint">Click or drag to paint cells. A prop replaces the cell's prop, not its floor.</p>
+                <p className="hint">{tileTool === 'paint'
+                  ? 'Click or drag to paint cells. A prop replaces the cell\'s prop, not its floor.'
+                  : 'Click to fill the connected area with the same floor (or none). Walls, doors and other edges stop it. With a prop picked, every cell in the area gets that prop.'}</p>
               </>
             )}
 

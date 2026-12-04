@@ -681,9 +681,21 @@ function ElementContent({ el, isDm, tokenColor, tokenName, where, version, onPag
     const t = el.token
     if (t.kind === 'pc') {
       const label = t.handle && tokenName && t.handle !== tokenName ? `${t.handle} (${tokenName})` : t.handle || tokenName || ''
+      // A one-cell square: portrait (or initial) over a health bar.
+      const hp = t.hp
+      const state = !hp ? '' : hp.current <= 0 ? 'hp-down' : hp.current < hp.seriously_wounded ? 'hp-hurt' : 'hp-ok'
+      const hpText = hp ? ` · HP ${hp.current}/${hp.max}${state === 'hp-down' ? ' (mortally wounded)' : state === 'hp-hurt' ? ' (seriously wounded)' : ''}` : ''
       return (
-        <div className="token token-pc" style={{ borderColor: tokenColor, color: tokenColor, fontSize: Math.min(el.w, el.h) * 0.5 }} title={`${label || 'token'} · ${where}`}>
-          {t.portrait ? <img src={t.portrait} alt="" draggable={false} /> : (t.handle || tokenName || '?').charAt(0).toUpperCase()}
+        <div className={`token token-pc ${state}`} style={{ borderColor: tokenColor, color: tokenColor, fontSize: Math.min(el.w, el.h) * 0.42 }}
+          title={`${label || 'token'}${hpText} · ${where}`}>
+          <div className="token-face">
+            {t.portrait ? <img src={t.portrait} alt="" draggable={false} /> : (t.handle || tokenName || '?').charAt(0).toUpperCase()}
+          </div>
+          {hp && (
+            <div className="token-hp" role="meter" aria-label="HP" aria-valuemin={0} aria-valuemax={hp.max} aria-valuenow={hp.current}>
+              <span style={{ width: `${Math.max(0, Math.min(1, hp.current / hp.max)) * 100}%` }} />
+            </div>
+          )}
         </div>
       )
     }

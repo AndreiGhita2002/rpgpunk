@@ -18,7 +18,7 @@ import time
 
 from flask import Blueprint, abort, g, jsonify, request
 
-from .. import get_store
+from .. import characters, get_store
 from ..auth import dm_required, login_required
 from ..realtime import emit_all, emit_dm, emit_players
 from ..store import new_id
@@ -105,10 +105,20 @@ def element_out(store, el: dict) -> dict:
         if c and c.get("draft"):
             c = None
         image = (c or {}).get("image")
+        hp = None
+        if c:
+            d = characters.derived(c)
+            if d["hp_max"] > 0:
+                hp = {
+                    "current": characters._int(c.get("hp_current")),
+                    "max": d["hp_max"],
+                    "seriously_wounded": d["seriously_wounded_threshold"],
+                }
         out["token"] = {
             **token,
             "handle": (c or {}).get("handle", ""),
             "portrait": image if isinstance(image, str) and image else None,  # the sheet keeps a URL
+            "hp": hp,  # for the token's health bar; None without a (finished) sheet
         }
     return out
 
