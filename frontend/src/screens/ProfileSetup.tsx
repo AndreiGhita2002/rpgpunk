@@ -52,7 +52,7 @@ export function ProfileForm({ me, onDone, submitLabel = 'CONTINUE ▸' }: {
           }} />
       </div>
       <div className="color-preview">
-        <span className="token-diamond" style={{ background: color }} aria-hidden="true" />
+        <span className="token-square" style={{ borderColor: color }} aria-hidden="true" />
         <span className="color-preview-line">
           <span className="log-time">{timeHM(Date.now() / 1000)}</span>{' '}
           <span style={{ color }}>{name.trim() || 'anon'}</span>{' '}

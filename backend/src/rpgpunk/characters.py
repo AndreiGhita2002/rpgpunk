@@ -35,7 +35,7 @@ def blank_sheet(kind: str = "pc", owner_id: str | None = None) -> dict:
         "role_ability": "",
         "role_ability_rank": 0,
         "notes": "",
-        "image": None,  # resource id of an uploaded portrait
+        "image": None,  # URL of an uploaded portrait (/api/files/<resource id>)
         "stats": {s: 0 for s in rules.STATS},
         "luck_current": 0,
         "hp_current": 0,

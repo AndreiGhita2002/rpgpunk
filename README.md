@@ -26,7 +26,7 @@ plus filled examples; git-ignored) and are skipped when it's missing.
 - **Writes go over REST, pushes over Socket.IO.** The client never mutates state over the socket; every
   endpoint broadcasts what changed (`board:element`, `log:new`, `character:updated`, …). On (re)connect the
   client refetches everything, so missed events don't matter. The one exception is `board:preview`: the DM's
-  element geometry while dragging (~20/s), relayed to the other clients and never stored; the drop is a PATCH.
+  element geometry (or a player's own token) while dragging (~20/s), relayed to the other clients and never stored; the drop is a PATCH.
 - **Auth**: 16-char access tokens shown as `XXXX-XXXX-XXXX-XXXX` (case and dashes ignored), stored hashed
   with only the last 4 kept for display. Users have their own ids; reissuing a token bumps a `token_version`
   that kills old sessions and drops their sockets. Wrong tokens are rate-limited (10/min per IP).
@@ -54,7 +54,10 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   view (not edit) another character's sheet only while it's on the board (and not hidden).
 - **Board**: an 8000×8000 world with pan (drag empty space, space-drag or middle mouse) and zoom (wheel or
   pinch, 25–400%); the view is remembered per browser. Elements show a resource (images with `map: true` get
-  the cyan MAP frame) or are tokens (`token: {kind: pc|enemy}`; a PC diamond takes its player's colour).
+  the cyan MAP frame) or are tokens (`token: {kind: pc|enemy}`). A PC token is a square framed in its player's colour showing
+  the character's portrait (or initial); every player gets one automatically when their character is done
+  (or the DM assigns one), once — `pc_token_placed` on the user stops a deleted token coming back, and the DM
+  can re-place it from the dock. Players can drag their own token (PATCH `x`/`y` only), nothing else.
   `hidden` elements go to the DM only; un-hiding one reaches players as if just placed. `z: "up"|"down"`
   moves one place and renumbers the stack. Keys (board or dock focused, never while typing): D draw,
   G grab, R resize (Shift keeps the shape), T rotate, X delete tool / delete selection, ] [ forward/back

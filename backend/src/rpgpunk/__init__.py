@@ -55,6 +55,9 @@ def create_app(config: dict | None = None) -> Flask:
     from .characters import migrate_all
 
     migrate_all(app.extensions["rpgpunk_store"])
+    from .api.board import ensure_all_pc_tokens
+
+    ensure_all_pc_tokens(app.extensions["rpgpunk_store"])
 
     from .api import board, characters, log, misc, resources, users
 

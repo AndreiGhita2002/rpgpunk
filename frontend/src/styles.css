@@ -69,7 +69,10 @@ html, body, #root { margin: 0; height: 100%; }
 .map-img { flex: 1; min-height: 0; }
 .map-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .token { width: 100%; height: 100%; }
-.token-pc { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.token-pc { box-sizing: border-box; display: grid; place-items: center; line-height: 1; overflow: hidden; }
+.token-pc img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.board-element.is-mine { cursor: move; }
+.board-tool-draw .board-element.is-mine, .board-tool-delete .board-element.is-mine, .board-space .board-element.is-mine { cursor: inherit; }
 .token-enemy { box-sizing: border-box; display: grid; place-items: center; line-height: 1; }
 .sheet-card { width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
 .sc-head { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; overflow: hidden; flex-shrink: 0; }

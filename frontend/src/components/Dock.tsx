@@ -158,7 +158,7 @@ function DmDock(p: Props) {
           {tab === 'NPCS' && (
             <>
               {players.map((u) => (
-                <Thumb key={u.id} kind="◆ PC" color={u.color} name={u.name} title={`${u.name}'s token: drag onto the board`}
+                <Thumb key={u.id} kind="■ PC" color={u.color} name={u.name} title={`${u.name}'s token: drag onto the board`}
                   onDragStart={(e) => e.dataTransfer.setData(TOKEN_MIME, JSON.stringify({ kind: 'pc', user_id: u.id }))} />
               ))}
               <Thumb kind="☠ ENEMY" color="var(--magenta)" name="token" title="enemy token: drag onto the board"

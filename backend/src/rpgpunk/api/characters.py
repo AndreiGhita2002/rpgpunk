@@ -135,6 +135,10 @@ def _save_and_broadcast(store, c: dict) -> dict:
         emit_user(c["owner_id"], "character:updated", event)
     else:
         emit_all("character:updated", event)
+        if c.get("kind") == "pc":
+            from .board import emit_pc_tokens
+
+            emit_pc_tokens(store, c.get("owner_id"))
     return _out(c)
 
 

@@ -34,7 +34,79 @@ def element_out(store, el: dict) -> dict:
     out.setdefault("hidden", False)
     r = store.resources.get(el["resource_id"]) if el.get("resource_id") else None
     out["resource"] = resource_out(r) if r else None
+    token = el.get("token") or {}
+    if token.get("kind") == "pc":
+        # The token shows the player's character: its handle and portrait, when it has them.
+        u = store.users.get(token.get("user_id") or "")
+        c = store.characters.get((u or {}).get("character_id") or "")
+        if c and c.get("draft"):
+            c = None
+        image = (c or {}).get("image")
+        out["token"] = {
+            **token,
+            "handle": (c or {}).get("handle", ""),
+            "portrait": image if isinstance(image, str) and image else None,  # the sheet keeps a URL
+        }
     return out
+
+
+def owns_token(user: dict, el: dict) -> bool:
+    """Players may move (only) the token of their own character."""
+    t = el.get("token") or {}
+    return t.get("kind") == "pc" and t.get("user_id") == user.get("id")
+
+
+def pc_tokens_of(store, user_id: str) -> list[dict]:
+    return store.board_elements.find(lambda e: (e.get("token") or {}).get("user_id") == user_id)
+
+
+def ensure_pc_token(store, user: dict | None, emit: bool = True) -> dict | None:
+    """Give a player with a character a token on the board, once.
+
+    The ``pc_token_placed`` flag on the user means a token the DM deletes isn't brought back;
+    the DM can still place one from the dock.
+    """
+    if not user or user.get("is_dm") or user.get("pc_token_placed"):
+        return None
+    if not user.get("character_id") or not user.get("onboarded"):  # still in character creation
+        return None
+    if pc_tokens_of(store, user["id"]):
+        store.users.update(user["id"], {"pc_token_placed": True})
+        return None
+    els = store.board_elements.all()
+    n = sum(1 for e in els if (e.get("token") or {}).get("kind") == "pc")
+    el = store.board_elements.insert(
+        {
+            "x": 80.0 + (TOKEN_SIZE + 16) * n,
+            "y": 80.0,
+            "z": max([e.get("z", 0) for e in els] or [0]) + 1,
+            "rotation": 0.0,
+            "hidden": False,
+            "placed_by": user["id"],
+            "ts": time.time(),
+            "resource_id": None,
+            "token": {"kind": "pc", "label": "", "user_id": user["id"]},
+            "w": TOKEN_SIZE,
+            "h": TOKEN_SIZE,
+        }
+    )
+    store.users.update(user["id"], {"pc_token_placed": True})
+    if emit:
+        emit_element(store, el)
+    return el
+
+
+def ensure_all_pc_tokens(store) -> None:
+    """Startup: players who already had a character before tokens were automatic get one."""
+    for u in store.users.all():
+        ensure_pc_token(store, u, emit=False)
+
+
+def emit_pc_tokens(store, user_id: str | None) -> None:
+    """Re-send a player's tokens (their character's handle or portrait changed)."""
+    if user_id:
+        for el in pc_tokens_of(store, user_id):
+            emit_element(store, el)
 
 
 def visible(user: dict, el: dict) -> bool:
@@ -90,7 +162,7 @@ def get_board():
 def place():
     """Body: ``{resource_id, x, y, w?, h?, hidden?}`` or ``{token: {kind, user_id?, label?}, x, y}``.
 
-    Tokens: ``pc`` is a diamond in that player's colour, ``enemy`` a skull square.
+    Tokens: ``pc`` is a square in that player's colour, ``enemy`` a skull square.
     Placed on top of everything else.
     """
     store = get_store()
@@ -136,15 +208,21 @@ def place():
 
 
 @bp.patch("/board/elements/<element_id>")
-@dm_required
+@login_required
 def move(element_id: str):
     """Body: any of ``x, y, w, h, z, rotation, page, hidden``.
 
     ``z`` may also be ``"up"``/``"down"`` (one place, renumbering the stack) or ``"top"``/``"bottom"``.
     ``page`` is the 1-based page a PDF element shows to everyone.
+    Players may only send ``x``/``y`` for their own character's token.
     """
     store = get_store()
     before = store.board_elements.get(element_id)
+    if not g.user.get("is_dm"):
+        if not before or not visible(g.user, before) or not owns_token(g.user, before):
+            abort(403, "DM only")
+        if set(body()) - {"x", "y"}:
+            abort(403, "you can only move your token")
     if not before:
         abort(404, "no such element")
     data = body()

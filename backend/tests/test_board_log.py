@@ -123,7 +123,8 @@ def test_hidden_sheet_stays_private(dm, player, make_player):
 def test_tokens_and_stacking(dm, player, store):
     pid = store.users.find_one(name="V")["id"]
     a = dm.post("/api/board/elements", json={"token": {"kind": "pc", "user_id": pid}, "x": 1, "y": 2}).json
-    assert a["token"] == {"kind": "pc", "label": "", "user_id": pid} and a["w"] == 40 and a["resource"] is None
+    assert a["token"] == {"kind": "pc", "label": "", "user_id": pid, "handle": "", "portrait": None}
+    assert a["w"] == 40 and a["resource"] is None
     b = dm.post("/api/board/elements", json={"token": {"kind": "enemy", "label": "ganger"}, "x": 0, "y": 0}).json
     c = dm.post("/api/board/elements", json={"token": {"kind": "enemy"}, "x": 0, "y": 0}).json
     assert dm.post("/api/board/elements", json={"token": {"kind": "dragon"}}).status_code == 400
@@ -146,6 +147,50 @@ def test_tokens_and_stacking(dm, player, store):
     # deleting the player takes their token with them
     assert dm.delete(f"/api/users/{pid}").status_code == 200
     assert a["id"] not in order()
+
+
+def test_pc_token_is_automatic_and_player_movable(app, dm, player, make_player, store):
+    from rpgpunk.realtime import socketio
+
+    pid = store.users.find_one(name="V")["id"]
+    player.post("/api/characters", json={"handle": "Nyx"})
+    assert dm.get("/api/board").json["elements"] == []  # not while still in creation
+    assert player.post("/api/me/finish-character", json={}).status_code == 200
+    (tok,) = dm.get("/api/board").json["elements"]
+    assert tok["token"]["user_id"] == pid and tok["token"]["handle"] == "Nyx"
+
+    # the owner can move it, nothing else
+    assert player.patch(f"/api/board/elements/{tok['id']}", json={"x": 300, "y": 400}).json["x"] == 300
+    assert player.patch(f"/api/board/elements/{tok['id']}", json={"w": 300}).status_code == 403
+    assert player.patch(f"/api/board/elements/{tok['id']}", json={"hidden": True}).status_code == 403
+    other = make_player("Rook", "#87d7ff")
+    assert other.patch(f"/api/board/elements/{tok['id']}", json={"x": 0}).status_code == 403
+    enemy = dm.post("/api/board/elements", json={"token": {"kind": "enemy"}, "x": 0, "y": 0}).json
+    assert player.patch(f"/api/board/elements/{enemy['id']}", json={"x": 1}).status_code == 403
+
+    # live drag: x/y only, relayed to everyone else
+    p_sio = socketio.test_client(app, flask_test_client=player)
+    o_sio = socketio.test_client(app, flask_test_client=other)
+    o_sio.get_received()
+    p_sio.emit("board:preview", {"id": tok["id"], "x": 5, "y": 6, "w": 999})
+    got = [e["args"][0] for e in o_sio.get_received() if e["name"] == "board:preview"]
+    assert got == [{"id": tok["id"], "x": 5.0, "y": 6.0}]
+    p_sio.emit("board:preview", {"id": enemy["id"], "x": 5})
+    assert not [e for e in o_sio.get_received() if e["name"] == "board:preview"]
+
+    # it shows the character's portrait, and follows changes to it
+    cid = store.users.get(pid)["character_id"]
+    sio_events = socketio.test_client(app, flask_test_client=dm)
+    sio_events.get_received()
+    url = _png(dm, "face")["url"]
+    assert dm.patch(f"/api/characters/{cid}", json={"changes": [{"path": "image", "value": url}]}).status_code == 200
+    got = [e["args"][0] for e in sio_events.get_received() if e["name"] == "board:element"]
+    assert got and got[-1]["token"]["portrait"] == url
+
+    # a token the DM removes isn't brought back
+    dm.delete(f"/api/board/elements/{tok['id']}")
+    player.post("/api/me/finish-character", json={})
+    assert [e["id"] for e in dm.get("/api/board").json["elements"]] == [enemy["id"]]
 
 
 def test_clear_mine(dm, player, make_player):

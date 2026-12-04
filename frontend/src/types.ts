@@ -107,6 +107,9 @@ export interface BoardToken {
   kind: 'pc' | 'enemy'
   label: string
   user_id?: string
+  /** pc tokens: the player's character (empty / null until it has them) */
+  handle?: string
+  portrait?: string | null
 }
 
 export interface BoardElement {

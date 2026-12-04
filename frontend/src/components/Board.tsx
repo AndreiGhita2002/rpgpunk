@@ -288,8 +288,14 @@ export default function Board(props: Props) {
       orig: { x: el.x, y: el.y, w: el.w, h: el.h, rotation: el.rotation || 0 },
     }
   }
+  // Players: only their own character's token, and only moving it.
+  const ownsToken = (el: BoardElement) => !isDm && el.token?.kind === 'pc' && el.token.user_id === me.id
   const onElementDown = (e: React.PointerEvent, el: BoardElement) => {
-    if (!isDm || e.button !== 0 || spaceHeld) return
+    if (e.button !== 0 || spaceHeld) return
+    if (!isDm) {
+      if (ownsToken(el) && tool !== 'draw' && tool !== 'delete') startDrag(e, el, 'move')
+      return
+    }
     if ((e.target as Element).closest('button, input, select, a')) return
     if (tool === 'delete') {
       e.stopPropagation()
@@ -396,7 +402,7 @@ export default function Board(props: Props) {
           return (
             <div
               key={el.id}
-              className={`board-element board-element-${kind} ${el.hidden ? 'is-hidden' : ''} ${isSel ? 'is-selected' : ''}`}
+              className={`board-element board-element-${kind} ${el.hidden ? 'is-hidden' : ''} ${isSel ? 'is-selected' : ''} ${ownsToken(el) ? 'is-mine' : ''}`}
               data-element-id={el.id}
               style={{ left: el.x, top: el.y, width: el.w, height: el.h, zIndex: el.z, transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined }}
               onPointerDown={(e) => onElementDown(e, el)}
@@ -507,10 +513,16 @@ function ElementContent({ el, isDm, tokenColor, tokenName, version, onPageChange
   onPageChange?: (page: number) => void
 }) {
   if (el.token) {
-    const label = el.token.kind === 'pc' ? tokenName ?? '' : el.token.label
-    return el.token.kind === 'pc'
-      ? <div className="token token-pc" style={{ background: tokenColor }} title={label} />
-      : <div className="token token-enemy" title={label || 'enemy'} style={{ fontSize: Math.min(el.w, el.h) * 0.55 }}>☠</div>
+    const t = el.token
+    if (t.kind === 'pc') {
+      const label = t.handle && tokenName && t.handle !== tokenName ? `${t.handle} (${tokenName})` : t.handle || tokenName || ''
+      return (
+        <div className="token token-pc" style={{ borderColor: tokenColor, color: tokenColor, fontSize: Math.min(el.w, el.h) * 0.5 }} title={label}>
+          {t.portrait ? <img src={t.portrait} alt="" draggable={false} /> : (t.handle || tokenName || '?').charAt(0).toUpperCase()}
+        </div>
+      )
+    }
+    return <div className="token token-enemy" title={t.label || 'enemy'} style={{ fontSize: Math.min(el.w, el.h) * 0.55 }}>☠</div>
   }
   const r = el.resource
   if (!r) return <div className="element-missing">missing resource</div>

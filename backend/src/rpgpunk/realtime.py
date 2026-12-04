@@ -2,8 +2,8 @@
 
 Clients never mutate state over the socket: all writes go through the REST API, which then
 broadcasts what changed. The one client -> server event is ``board:preview``: the DM's element
-geometry while dragging (~20/s), relayed to the other clients and never stored; the drop is a
-normal PATCH.
+geometry (or a player's own token) while dragging (~20/s), relayed to the other clients and never
+stored; the drop is a normal PATCH.
 
 Rooms: ``all`` (everyone), ``dm`` (DM accounts), ``players`` (non-DM), ``user:<id>``.
 """
@@ -78,11 +78,17 @@ def _register_handlers() -> None:
             uid = _sids.get(request.sid)
         store = get_store()
         user = store.users.get(uid) if uid else None
-        if not user or not user.get("is_dm") or not isinstance(data, dict):
+        if not user or not isinstance(data, dict):
             return
         el = store.board_elements.get(str(data.get("id", "")))
         if not el:
             return
+        if not user.get("is_dm"):
+            from .api.board import owns_token
+
+            if el.get("hidden") or not owns_token(user, el):
+                return
+            data = {k: data.get(k) for k in ("x", "y")}
         out = {"id": el["id"]}
         for k in ("x", "y", "w", "h", "rotation"):
             v = data.get(k)

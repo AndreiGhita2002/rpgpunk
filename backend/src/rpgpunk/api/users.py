@@ -21,6 +21,7 @@ from ..auth import (
 )
 from ..realtime import emit_all, kick_user, online_user_ids
 from . import body
+from .board import ensure_pc_token
 
 bp = Blueprint("users", __name__)
 
@@ -148,6 +149,7 @@ def finish_character():
         _save_and_broadcast(store, before)
     publish_character(store, before)
     user = store.users.update(g.user["id"], {"onboarded": True})
+    ensure_pc_token(store, user)
     return jsonify(_me(user))
 
 
@@ -196,6 +198,8 @@ def edit_user(user_id: str):
             fields["onboarded"] = True  # the DM handed them a ready-made character
     user = store.users.update(user_id, fields)
     emit_all("users:changed", public_user(user))
+    if fields.get("character_id"):
+        ensure_pc_token(store, user)
     return jsonify(public_user(user))
 
 
