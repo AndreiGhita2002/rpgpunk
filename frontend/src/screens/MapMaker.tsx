@@ -4,7 +4,7 @@ import type { Resource } from '../types'
 import { SectionRule, SlantButton, Wordmark } from '../theme/primitives'
 import GridMapView from '../map/GridMapView'
 import {
-  ALL_LAYERS, BRUSH_SIZES, brushCells, CELL, cellAt, edgePath, fillRegion, nearestCorner, paintCells, cellKey, cellLabel, counts, EDGES, edgeAt, edgeLine, emptyMap, FLOORS, imageAt, LAYERS,
+  ALL_LAYERS, BRUSH_SIZES, brushCells, CELL, cellAt, clampCell, edgePath, nearestCorner, paintCells, rectCells, cellKey, cellLabel, counts, EDGES, edgeAt, edgeLine, emptyMap, FLOORS, imageAt, LAYERS,
   MAX_CELLS, MIN_CELLS, PROPS,
   resizeMap, sizeLabel,
   type EdgeId, type FloorId, type GridMap, type LayerId, type MapImage, type PropId,
@@ -38,6 +38,8 @@ interface Gesture {
   before: GridMap
   last: [number, number]
   edgeOp: 'add' | 'remove'
+  /** edge line / fill rectangle being dragged: corners (edges) or cells (fill), start and end */
+  span?: { a: [number, number]; b: [number, number] }
   /** image mode: moving an image (pointer offset from its corner) */
   move?: { id: string; ox: number; oy: number }
 }
@@ -75,6 +77,8 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
   const [brush, setBrush] = useState<FloorId | PropId>('street')
   const [tileTool, setTileTool] = useState<'paint' | 'fill'>('paint')
   const [brushSize, setBrushSize] = useState(1)
+  // fill: a drag paints the whole rectangle between the cells where it starts and ends
+  const [rectDrag, setRectDrag] = useState<{ a: [number, number]; b: [number, number] } | null>(null)
   const [edgeType, setEdgeType] = useState<EdgeId>('wall')
   const [asset, setAsset] = useState<string | null>(null)
   const [snapImages, setSnapImages] = useState(true)
@@ -206,8 +210,7 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
     const cell = cellAt(m, x, y)
     const k = cell && cellKey(...cell)
     if (mode === 'tile' && cell) {
-      const cells = tileTool === 'fill' ? fillRegion(m, ...cell) : brushCells(m, ...cell, brushSize)
-      return paintCells(m, cells, brush)
+      return paintCells(m, brushCells(m, ...cell, brushSize), brush)
     }
     if (mode === 'edge') {
       const key = edgeAt(m, x, y, edgeTol)
@@ -299,7 +302,17 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
     if (mode === 'edge') {
       // nothing changes until release: a click toggles the nearest line, a drag draws a line of edges
       const v = nearestCorner(m, p[0], p[1])
-      setEdgeDrag({ a: v, b: v })
+      g.span = { a: v, b: v }
+      setEdgeDrag(g.span)
+      return
+    }
+    if (mode === 'tile' && tileTool === 'fill') {
+      // nothing changes until release: the rectangle is previewed while dragging
+      const cell = cellAt(m, p[0], p[1])
+      if (cell) {
+        g.span = { a: cell, b: cell }
+        setRectDrag(g.span)
+      } else gesture.current = null
       return
     }
     setMap(applyAt(m, p[0], p[1], g))
@@ -309,8 +322,16 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
     const p = toMap(e)
     setHover(p)
     const g = gesture.current
-    if (!g || (mode === 'tile' && tileTool === 'fill')) return // a fill is one click
+    if (!g) return
     const m = mapRef.current
+    if (mode === 'tile' && tileTool === 'fill') {
+      const b = clampCell(m, p[0], p[1])
+      if (g.span && (g.span.b[0] !== b[0] || g.span.b[1] !== b[1])) {
+        g.span = { ...g.span, b }
+        setRectDrag(g.span)
+      }
+      return
+    }
     if (mode === 'image') {
       if (g.move) {
         let x = p[0] - g.move.ox, y = p[1] - g.move.oy
@@ -335,7 +356,10 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
     }
     if (mode === 'edge') {
       const b = nearestCorner(m, p[0], p[1])
-      setEdgeDrag((d) => d && (d.b[0] === b[0] && d.b[1] === b[1] ? d : { ...d, b }))
+      if (g.span && (g.span.b[0] !== b[0] || g.span.b[1] !== b[1])) {
+        g.span = { ...g.span, b }
+        setEdgeDrag(g.span)
+      }
       return
     }
     setMap(sweep(m, g.last, p, g))
@@ -348,8 +372,13 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
     setMovingImage(false)
     if (!g) return
     let m = mapRef.current
+    if (mode === 'tile' && g.span) {
+      setRectDrag(null)
+      m = paintCells(m, rectCells(g.span.a, g.span.b), brush)
+      setMap(m)
+    }
     if (mode === 'edge') {
-      const path = edgeDrag ? edgePath(edgeDrag.a, edgeDrag.b) : []
+      const path = g.span ? edgePath(g.span.a, g.span.b) : []
       setEdgeDrag(null)
       if (path.length) {
         m = lineOfEdges(m, path)
@@ -429,6 +458,18 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
   const highlight = (() => {
     if (!hover || mode === 'draw' || mode === 'image') return null
     const col = mode === 'erase' ? 'var(--magenta)' : 'var(--yellow)'
+    if (mode === 'tile' && rectDrag) {
+      // the rectangle being dragged out
+      const c0 = Math.min(rectDrag.a[0], rectDrag.b[0]), r0 = Math.min(rectDrag.a[1], rectDrag.b[1])
+      const w = (Math.abs(rectDrag.a[0] - rectDrag.b[0]) + 1) * CELL, h = (Math.abs(rectDrag.a[1] - rectDrag.b[1]) + 1) * CELL
+      return (
+        <g className="mm-fill-preview" pointerEvents="none">
+          <rect x={c0 * CELL} y={r0 * CELL} width={w} height={h} fill={col} fillOpacity={0.15} />
+          <rect className="mm-hover-cell" x={c0 * CELL + 1} y={r0 * CELL + 1} width={w - 2} height={h - 2} stroke={col} />
+          <text className="mm-fill-size" x={c0 * CELL + w / 2} y={r0 * CELL + h / 2} fill={col} fontSize={12}>{w / CELL}×{h / CELL}</text>
+        </g>
+      )
+    }
     if (mode === 'edge' && edgeDrag && (edgeDrag.a[0] !== edgeDrag.b[0] || edgeDrag.a[1] !== edgeDrag.b[1])) {
       // the line being dragged: yellow where it adds, magenta where it removes
       const path = edgePath(edgeDrag.a, edgeDrag.b)
@@ -451,16 +492,8 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
       return <line className="mm-hover-edge" x1={x1} y1={y1} x2={x2} y2={y2} stroke={col} strokeWidth={4} />
     }
     if (mode === 'tile' && hoverCell) {
-      // what a click would paint: the brush's square, or the region a fill would flood
-      const cells = tileTool === 'fill' ? fillRegion(map, ...hoverCell) : brushCells(map, ...hoverCell, brushSize)
-      if (tileTool === 'fill') {
-        return (
-          <g className="mm-fill-preview" pointerEvents="none">
-            {cells.map(([c, r]) => <rect key={`${c},${r}`} x={c * CELL} y={r * CELL} width={CELL} height={CELL} fill={col} fillOpacity={0.12} />)}
-            <rect className="mm-hover-cell" x={hoverCell[0] * CELL + 1} y={hoverCell[1] * CELL + 1} width={CELL - 2} height={CELL - 2} stroke={col} />
-          </g>
-        )
-      }
+      // what a click would paint: the brush's square (fill: the one cell a drag starts from)
+      const cells = tileTool === 'fill' ? [hoverCell] : brushCells(map, ...hoverCell, brushSize)
       const cs = cells.map(([c]) => c), rs = cells.map(([, r]) => r)
       const c0 = Math.min(...cs), r0 = Math.min(...rs)
       return <rect className="mm-hover-cell" x={c0 * CELL + 1} y={r0 * CELL + 1}
@@ -513,7 +546,7 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
               <>
                 <SectionRule title="TOOL" />
                 <div className="mm-swatches mm-tile-tools" role="radiogroup" aria-label="Tile tool">
-                  {([['paint', '▦', 'Paint', 'click or drag to paint cells'], ['fill', '◪', 'Fill', 'flood a connected area of the same floor; walls and doors stop it']] as const).map(([t, glyph, label, title]) => (
+                  {([['paint', '▦', 'Paint', 'click or drag to paint cells'], ['fill', '◪', 'Fill', 'drag a rectangle to fill it']] as const).map(([t, glyph, label, title]) => (
                     <button key={t} role="radio" aria-checked={tileTool === t} className={`mm-pick ${tileTool === t ? 'on' : ''}`} title={title} onClick={() => setTileTool(t)}>
                       <span className="mm-prop-sw">{glyph}</span><span>{label}</span>
                     </button>
@@ -550,7 +583,7 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
                 </div>
                 <p className="hint">{tileTool === 'paint'
                   ? 'Click or drag to paint cells. A prop replaces the cell\'s prop, not its floor.'
-                  : 'Click to fill the connected area with the same floor (or none). Walls, doors and other edges stop it. With a prop picked, every cell in the area gets that prop.'}</p>
+                  : 'Drag a rectangle to fill every cell in it; a click fills one cell. With a prop picked, every cell gets that prop.'}</p>
               </>
             )}
 

@@ -216,31 +216,16 @@ export function brushCells(m: GridMap, c: number, r: number, size: number): [num
   return out
 }
 
-/**
- * Bucket fill: the cells connected to c,r (sideways, not diagonally) with the same floor, or no
- * floor, as c,r. Any edge on the line between two cells (a wall, door, ...) stops it, so filling
- * inside a walled room stays in the room.
- */
-export function fillRegion(m: GridMap, c: number, r: number): [number, number][] {
-  const want = m.tiles[cellKey(c, r)]
-  const seen = new Set([cellKey(c, r)])
+/** The cell under a map point, pulled inside the map if the point is outside it. */
+export function clampCell(m: GridMap, x: number, y: number): [number, number] {
+  return [Math.max(0, Math.min(m.cols - 1, Math.floor(x / CELL))), Math.max(0, Math.min(m.rows - 1, Math.floor(y / CELL)))]
+}
+
+/** Every cell of the rectangle with corner cells ``a`` and ``b`` (both included). */
+export function rectCells(a: [number, number], b: [number, number]): [number, number][] {
   const out: [number, number][] = []
-  const stack: [number, number][] = [[c, r]]
-  while (stack.length) {
-    const [cc, rr] = stack.pop()!
-    out.push([cc, rr])
-    // neighbour, and the edge between it and this cell
-    const next: [number, number, string][] = [
-      [cc + 1, rr, `v:${cc + 1}:${rr}`], [cc - 1, rr, `v:${cc}:${rr}`],
-      [cc, rr + 1, `h:${cc}:${rr + 1}`], [cc, rr - 1, `h:${cc}:${rr}`],
-    ]
-    for (const [nc, nr, edge] of next) {
-      const k = cellKey(nc, nr)
-      if (nc < 0 || nr < 0 || nc >= m.cols || nr >= m.rows || seen.has(k) || m.edges[edge] || m.tiles[k] !== want) continue
-      seen.add(k)
-      stack.push([nc, nr])
-    }
-  }
+  for (let c = Math.min(a[0], b[0]); c <= Math.max(a[0], b[0]); c++)
+    for (let r = Math.min(a[1], b[1]); r <= Math.max(a[1], b[1]); r++) out.push([c, r])
   return out
 }
 
