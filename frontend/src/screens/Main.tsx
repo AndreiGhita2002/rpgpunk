@@ -184,6 +184,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
             drawWidth={drawWidth}
             setDrawWidth={setDrawWidth}
             resources={resources}
+            elements={elements}
             strokes={strokes}
             onOpenSheet={openSheet}
           />

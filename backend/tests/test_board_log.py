@@ -192,6 +192,13 @@ def test_pc_token_is_automatic_and_player_movable(app, dm, player, make_player, 
     player.post("/api/me/finish-character", json={})
     assert [e["id"] for e in dm.get("/api/board").json["elements"]] == [enemy["id"]]
 
+    # the DM can place it again; placing it once more moves it rather than adding a second one
+    r = dm.post("/api/board/elements", json={"token": {"kind": "pc", "user_id": pid}, "x": 10, "y": 20})
+    assert r.status_code == 201
+    r2 = dm.post("/api/board/elements", json={"token": {"kind": "pc", "user_id": pid}, "x": 70, "y": 80})
+    assert r2.status_code == 200 and r2.json["id"] == r.json["id"] and (r2.json["x"], r2.json["y"]) == (70, 80)
+    assert len([e for e in dm.get("/api/board").json["elements"] if e.get("token", {}).get("kind") == "pc"]) == 1
+
 
 def test_clear_mine(dm, player, make_player):
     other = make_player("Rook", "#87d7ff")

@@ -162,7 +162,8 @@ def get_board():
 def place():
     """Body: ``{resource_id, x, y, w?, h?, hidden?}`` or ``{token: {kind, user_id?, label?}, x, y}``.
 
-    Tokens: ``pc`` is a square in that player's colour, ``enemy`` a skull square.
+    Tokens: ``pc`` is a square in that player's colour, ``enemy`` a skull square. A player has one
+    ``pc`` token: placing theirs again moves the existing one (200, not 201).
     Placed on top of everything else.
     """
     store = get_store()
@@ -187,6 +188,13 @@ def place():
             if not u or u.get("is_dm"):
                 abort(400, "token.user_id must be a player")
             t["user_id"] = u["id"]
+            existing = pc_tokens_of(store, u["id"])
+            if existing:
+                # One token per PC: placing it again moves the one already there (to the top).
+                el = store.board_elements.update(existing[0]["id"], {"x": doc["x"], "y": doc["y"], "z": z})
+                emit_element(store, el)
+                return jsonify(element_out(store, el)), 200
+            store.users.update(u["id"], {"pc_token_placed": True})
         doc |= {"resource_id": None, "token": t, "w": TOKEN_SIZE, "h": TOKEN_SIZE}
     else:
         r = store.resources.get(data.get("resource_id", ""))

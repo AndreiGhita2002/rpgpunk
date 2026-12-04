@@ -15,15 +15,16 @@ interface Props {
   drawWidth: number
   setDrawWidth: (w: number) => void
   resources: Resource[]
+  elements: BoardElement[]
   strokes: Stroke[]
   onOpenSheet: (characterId: string) => void
 }
 
 const WIDTHS = [2, 4, 8, 16]
 const INKS = ['#ffd319', '#ff2a6d', '#00f0ff', '#05ffa1', '#e6e1f0']
-const TABS = ['MAPS', 'NPCS', 'MEDIA', 'DOCS'] as const
+const TABS = ['MAPS', 'PCS', 'NPCS', 'MEDIA', 'DOCS'] as const
 type Tab = (typeof TABS)[number]
-const ACCEPT: Record<Tab, string> = {
+const ACCEPT: Record<Exclude<Tab, 'PCS'>, string> = {
   MAPS: 'image/png,image/jpeg,image/webp,image/gif',
   NPCS: 'image/png,image/jpeg,image/webp,image/gif',
   MEDIA: 'image/*,video/mp4,video/webm,audio/mpeg,audio/ogg',
@@ -32,8 +33,8 @@ const ACCEPT: Record<Tab, string> = {
 const MAX_UPLOAD = 25 * 1024 * 1024
 const TRAY_KEY = 'rpgpunk.trayOpen'
 
-function tabOf(r: Resource): Tab {
-  if (r.type === 'sheet') return 'NPCS'
+function tabOf(r: Resource, characters: CharacterSummary[]): Tab {
+  if (r.type === 'sheet') return characters.find((c) => c.id === r.character_id)?.kind === 'pc' ? 'PCS' : 'NPCS'
   if (r.map) return 'MAPS'
   if (r.type === 'pdf' || r.type === 'text') return 'DOCS'
   return 'MEDIA'
@@ -133,7 +134,7 @@ function DmDock(p: Props) {
     p.onOpenSheet(c.id)
   }
 
-  const items = p.resources.filter((r) => tabOf(r) === tab)
+  const items = p.resources.filter((r) => tabOf(r, p.characters) === tab)
   const players = p.users.filter((u) => !u.is_dm && u.name)
 
   return (
@@ -142,10 +143,10 @@ function DmDock(p: Props) {
         {open && TABS.map((t) => (
           <button key={t} className={`dock-tab ${tab === t ? 'on' : ''}`} aria-pressed={tab === t} onClick={() => setTab(t)}>{t}</button>
         ))}
-        {open && (
+        {open && tab !== 'PCS' && (
           <label className="dock-upload" title={tab === 'MAPS' ? 'upload images as maps' : 'png, jpg, gif, webp, pdf, video, audio, text — 25 MB max'}>
             {uploading ? 'uploading…' : '⇪ upload'}
-            <input type="file" multiple hidden accept={ACCEPT[tab]} onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
+            <input type="file" multiple hidden accept={ACCEPT[tab as Exclude<Tab, 'PCS'>]} onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
           </label>
         )}
         <button className="dock-tray-toggle" aria-expanded={open} onClick={toggleTray} title={open ? 'hide the asset tray' : 'show the asset tray'}>
@@ -155,12 +156,19 @@ function DmDock(p: Props) {
       {open && (
         <div className="dock-assets">
           {error && <span className="dock-error" role="alert">✕ {error}</span>}
+          {tab === 'PCS' && players.map((u) => {
+            const ch = p.characters.find((c) => c.id === u.character_id)
+            const onBoard = p.elements.some((e) => e.token?.kind === 'pc' && e.token.user_id === u.id)
+            return (
+              <Thumb key={u.id} kind={`■ ${onBoard ? 'ON BOARD' : 'TOKEN'}`} color={u.color} name={ch?.handle && ch.handle !== u.name ? `${ch.handle} · ${u.name}` : u.name}
+                image={ch?.image ?? undefined}
+                title={`${u.name}'s token: drag onto the board${onBoard ? ' (moves the one already there)' : ''}`}
+                onDragStart={(e) => e.dataTransfer.setData(TOKEN_MIME, JSON.stringify({ kind: 'pc', user_id: u.id }))} />
+            )
+          })}
+          {tab === 'PCS' && !players.length && <span className="hint dock-empty">no players yet — add them from CREW &amp; TOKENS</span>}
           {tab === 'NPCS' && (
             <>
-              {players.map((u) => (
-                <Thumb key={u.id} kind="■ PC" color={u.color} name={u.name} title={`${u.name}'s token: drag onto the board`}
-                  onDragStart={(e) => e.dataTransfer.setData(TOKEN_MIME, JSON.stringify({ kind: 'pc', user_id: u.id }))} />
-              ))}
               <Thumb kind="☠ ENEMY" color="var(--magenta)" name="token" title="enemy token: drag onto the board"
                 onDragStart={(e) => e.dataTransfer.setData(TOKEN_MIME, JSON.stringify({ kind: 'enemy' }))} />
             </>
@@ -193,7 +201,7 @@ function DmDock(p: Props) {
             )
           })}
           {tab === 'NPCS' && <button className="thumb thumb-new" onClick={newNpc}>+ NPC</button>}
-          {!items.length && tab !== 'NPCS' && (
+          {!items.length && tab !== 'NPCS' && tab !== 'PCS' && (
             <span className="hint dock-empty">
               {tab === 'MAPS' ? 'no maps yet — ⇪ upload an image to use as a map' : tab === 'DOCS' ? 'no documents yet — ⇪ upload a PDF' : 'no media yet — ⇪ upload images, gifs, video or audio'}
             </span>
