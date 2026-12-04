@@ -84,9 +84,9 @@ export const api = {
   clearStrokes: () => del('/api/board/strokes'),
 
   // log
-  log: () => get<LogMessage[]>('/api/log'),
+  log: (before?: number) => get<LogMessage[]>(`/api/log${before ? `?before=${before}` : ''}`),
   chat: (text: string) => post<LogMessage>('/api/log/chat', { text }),
-  roll: (expr: string, opts: { hidden?: boolean; label?: string; character_id?: string } = {}) =>
+  roll: (expr: string, opts: { hidden?: boolean; label?: string; character_id?: string; crits?: boolean } = {}) =>
     post<LogMessage>('/api/log/roll', { expr, ...opts }),
   check: (body: {
     character_id: string

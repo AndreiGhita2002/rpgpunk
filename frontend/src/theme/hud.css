@@ -345,3 +345,32 @@ button.skill-row:disabled { opacity: 1; cursor: default; }
 .editlog-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .editlog-row button { font-size: 12px; padding: 2px 8px; min-height: 24px; }
 .flagged, .flagged input { outline: 1px solid var(--yellow); outline-offset: 1px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.log-title { padding: 4px 10px; font-size: 13px; background: var(--cyan); }
+.log-messages { padding: 6px 10px; display: flex; flex-direction: column; gap: 3px; line-height: 1.35; font-size: 13px; }
+.log-start { text-align: center; padding: 4px 0; }
+.log-entry { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; }
+.log-user { flex-shrink: 0; }
+.log-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.log-chat .log-text { color: var(--text); }
+.log-roll .log-text { color: var(--muted); }
+.log-result { font-family: var(--font-head); font-weight: 700; font-size: 15px; min-width: 28px; text-align: right; color: var(--green); }
+.log-crit .log-result { color: var(--magenta); }
+.log-hidden { border-top: 1px dashed color-mix(in srgb, var(--yellow) 35%, transparent); border-bottom: 1px dashed color-mix(in srgb, var(--yellow) 35%, transparent); background: color-mix(in srgb, var(--yellow) 3%, transparent); }
+.log-hidden .log-text, .log-hidden .log-result { color: var(--yellow); }
+.log-input { padding: 8px 10px; border-top: 1px solid color-mix(in srgb, var(--cyan) 35%, transparent); display: flex; flex-direction: column; gap: 6px; }
+.dice-chips { display: flex; gap: 3px; }
+.dice-chip { flex: 1; font-size: 12px; min-height: 30px; padding: 0; border-color: color-mix(in srgb, var(--cyan) 27%, transparent); }
+.dice-chip.on { background: var(--cyan); color: var(--bg); border-color: var(--cyan); }
+.chat-form { padding: 0; }
+.chat-form input { min-width: 0; border-color: var(--cyan); color: var(--cyan); font-size: 13px; padding: 7px 8px; }
+.send-btn {
+  background: var(--magenta); color: var(--bg); border: none; padding: 0 12px; font-family: var(--font-head); font-weight: 700;
+  letter-spacing: 1px; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+.log-error { color: var(--magenta); font-size: 12px; }
+.shake { animation: shake 0.3s; }
+@keyframes shake { 25% { transform: translateX(-5px); } 50% { transform: translateX(5px); } 75% { transform: translateX(-3px); } }
+@media (prefers-reduced-motion: reduce) { .shake { animation: none; } }
+.hidden-toggle { text-align: left; font-size: 12px; color: var(--yellow); border: 1px dashed color-mix(in srgb, var(--yellow) 55%, transparent); }
+.hidden-toggle.on { background: var(--yellow); color: var(--bg); border: 1px solid var(--yellow); }

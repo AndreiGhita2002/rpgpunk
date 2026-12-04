@@ -1,6 +1,8 @@
 """Server-side dice rolling (so nobody can fudge rolls in their browser).
 
-Supports standard notation: ``2d12``, ``d10``, ``3d6+2``, ``1d10+2d6-1``. Whitespace is ignored.
+Supports standard notation: ``2d12``, ``d10``, ``d%``, ``3d6+2``, ``1d10+2d6-1``. Whitespace is ignored.
+A typed single-d10 check (``1d10+12``) follows the Cyberpunk RED crit rule too, unless ``crits=False``
+(damage rolls).
 Also implements the Cyberpunk RED skill check: 1d10 + base, where a natural 10 rolls one more d10
 and adds it (critical success) and a natural 1 rolls one more d10 and subtracts it (critical
 failure).
@@ -15,7 +17,7 @@ MAX_DICE = 100
 MAX_SIDES = 1000
 MAX_TERMS = 20
 
-_TERM = re.compile(r"\s*([+-])?\s*(?:(\d*)d(\d+)|(\d+))\s*", re.IGNORECASE)
+_TERM = re.compile(r"\s*([+-])?\s*(?:(\d*)d(\d+|%)|(\d+))\s*", re.IGNORECASE)
 
 
 class DiceError(ValueError):
@@ -26,7 +28,7 @@ def _d(sides: int) -> int:
     return secrets.randbelow(sides) + 1
 
 
-def roll(expr: str) -> dict:
+def roll(expr: str, *, crits: bool = True) -> dict:
     """Roll a dice expression. Returns ``{expr, terms, total}``.
 
     Each term is ``{"sign": 1|-1, "count", "sides", "rolls": [...], "subtotal"}`` for dice or
@@ -49,7 +51,7 @@ def roll(expr: str) -> dict:
         sign = -1 if m.group(1) == "-" else 1
         if m.group(3) is not None:
             count = int(m.group(2) or 1)
-            sides = int(m.group(3))
+            sides = 100 if m.group(3) == "%" else int(m.group(3))
             if count < 1 or sides < 2:
                 raise DiceError("need at least one die with at least 2 sides")
             if sides > MAX_SIDES:
@@ -65,7 +67,23 @@ def roll(expr: str) -> dict:
         if len(terms) > MAX_TERMS:
             raise DiceError(f"at most {MAX_TERMS} terms")
         pos = m.end()
+    dice_terms = [t for t in terms if "rolls" in t]
+    if crits and len(dice_terms) == 1 and dice_terms[0]["count"] == 1 and dice_terms[0]["sides"] == 10 and dice_terms[0]["sign"] == 1:
+        _apply_crit(dice_terms[0])
     return {"expr": re.sub(r"\s+", "", s).lower(), "terms": terms, "total": sum(t["subtotal"] for t in terms)}
+
+
+def _apply_crit(term: dict) -> None:
+    """Natural 10: roll another d10 and add it; natural 1: roll another and subtract it."""
+    first = term["rolls"][0]
+    if first == 10:
+        term["crit"] = "success"
+        term["crit_roll"] = _d(10)
+        term["subtotal"] = first + term["crit_roll"]
+    elif first == 1:
+        term["crit"] = "failure"
+        term["crit_roll"] = _d(10)
+        term["subtotal"] = first - term["crit_roll"]
 
 
 def skill_check(base: int, label: str = "") -> dict:

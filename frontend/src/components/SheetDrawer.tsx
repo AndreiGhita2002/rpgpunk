@@ -36,7 +36,7 @@ export default function SheetDrawer({ me, rules, users, characters, characterId,
     setError('')
     const hide = me.is_dm && sheet.kind === 'npc' ? hiddenNpcRolls : false
     try {
-      if (r.dice) await api.roll(r.dice.expr, { label: r.dice.label, hidden: hide, character_id: sheet.id })
+      if (r.dice) await api.roll(r.dice.expr, { label: r.dice.label, hidden: hide, character_id: sheet.id, crits: false })
       else await api.check({ character_id: sheet.id, modifier, ...r, hidden: hide })
     } catch (e) {
       setError((e as Error).message)

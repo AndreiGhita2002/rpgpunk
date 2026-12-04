@@ -39,13 +39,22 @@ def visible_to(user: dict, msg: dict) -> dict:
     return msg
 
 
-def _post(type_: str, *, text: str = "", roll: dict | None = None, hidden: bool = False) -> dict:
+def _roller_name(character: dict | None) -> str:
+    """"DM→kira" when the DM rolls from someone else's player character."""
+    name = g.user.get("name") or "?"
+    if character and g.user.get("is_dm") and character.get("kind") == "pc" and character.get("owner_id") != g.user["id"]:
+        owner = get_store().users.get(character.get("owner_id") or "")
+        return f"DM→{(owner or {}).get('name') or character.get('handle') or '?'}"
+    return name
+
+
+def _post(type_: str, *, text: str = "", roll: dict | None = None, hidden: bool = False, character: dict | None = None) -> dict:
     msg = get_store().log.insert(
         {
             "ts": time.time(),
             "type": type_,
             "user_id": g.user["id"],
-            "user_name": g.user.get("name") or "?",
+            "user_name": _roller_name(character),
             "user_color": g.user.get("color"),
             "text": text,
             "roll": roll,
@@ -67,7 +76,7 @@ def _hidden_flag(data: dict) -> bool:
 @bp.get("/log")
 @login_required
 def get_log():
-    limit = min(request.args.get("limit", default=200, type=int), 1000)
+    limit = min(request.args.get("limit", default=100, type=int), 1000)
     before = request.args.get("before", type=float)
     msgs = get_store().log.all()
     if before:
@@ -90,15 +99,25 @@ def chat():
 @bp.post("/log/roll")
 @login_required
 def roll():
-    """Body: ``{expr: "2d12+1", label?: str, hidden?: bool}``."""
+    """Body: ``{expr: "2d12+1", label?: str, hidden?: bool, crits?: bool, character_id?: str}``.
+
+    ``crits: false`` for damage rolls (a lone 1d10 doesn't explode). ``character_id`` says which
+    sheet the roll came from (for "DM→kira").
+    """
     data = body()
     hidden = _hidden_flag(data)
     try:
-        result = dice.roll(data.get("expr", ""))
+        result = dice.roll(data.get("expr", ""), crits=data.get("crits", True) is not False)
     except dice.DiceError as e:
         abort(400, str(e))
     result["label"] = str(data.get("label", ""))[:120]
-    return jsonify(_post("roll", roll=result, hidden=hidden)), 201
+    character = None
+    if data.get("character_id"):
+        store = get_store()
+        character = store.characters.get(str(data["character_id"]))
+        if character and not can_view(store, g.user, character):
+            character = None
+    return jsonify(_post("roll", roll=result, hidden=hidden, character=character)), 201
 
 
 @bp.post("/log/check")
@@ -149,4 +168,4 @@ def check():
         {"character_id": c["id"], "handle": c.get("handle", ""), "modifier": mod, "seriously_wounded": d["is_seriously_wounded"]}
     )
     result["label"] = f"{c.get('handle') or '?'}: {label}"
-    return jsonify(_post("roll", roll=result, hidden=hidden)), 201
+    return jsonify(_post("roll", roll=result, hidden=hidden, character=c)), 201

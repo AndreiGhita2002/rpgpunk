@@ -120,6 +120,9 @@ export interface DiceTerm {
   rolls?: number[]
   constant?: number
   subtotal: number
+  /** typed 1d10 checks: Cyberpunk RED crit */
+  crit?: 'success' | 'failure'
+  crit_roll?: number
 }
 
 export interface RollResult {

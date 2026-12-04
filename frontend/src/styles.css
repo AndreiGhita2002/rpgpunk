@@ -23,14 +23,13 @@ html, body, #root { margin: 0; height: 100%; }
 .topbar-left, .topbar-right, .presence { display: flex; gap: 14px; align-items: center; }
 .main-area { flex: 1; display: flex; min-height: 0; }
 .drawer { width: 420px; flex-shrink: 0; overflow: auto; }
-.log-drawer { width: 320px; display: flex; flex-direction: column; }
+.log-drawer { width: 320px; display: flex; flex-direction: column; overflow: hidden; }
 .drawer-tab { flex-shrink: 0; width: 28px; writing-mode: vertical-rl; }
 .drawer-tab-left { transform: rotate(180deg); }
 /* !important so drawer-specific display rules (like .log-drawer's flex) can't un-hide it */
 .drawer-hidden { display: none !important; }
 .log-messages { flex: 1; overflow: auto; list-style: none; padding: 0; margin: 0; }
 .dice-builder, .chat-form { display: flex; gap: 4px; padding-top: 4px; }
-.dice-builder input[type=number] { width: 48px; }
 .chat-form input { flex: 1; }
 
 /* --- board */

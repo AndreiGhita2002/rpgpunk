@@ -176,7 +176,11 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
           aria-label={logOpen ? 'Collapse game log' : 'Open game log'}>
           {logOpen ? '▸' : '◂'} LOG
         </button>
-        <LogDrawer me={me} messages={log} hidden={!logOpen} />
+        <LogDrawer me={me} messages={log} hidden={!logOpen} onLoadOlder={async () => {
+          const older = await api.log(log[0]?.ts)
+          setLog((l) => [...older.filter((o) => !l.some((x) => x.id === o.id)), ...l])
+          return older.length
+        }} />
       </div>
 
       <Dock
