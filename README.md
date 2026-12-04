@@ -25,7 +25,8 @@ plus filled examples; git-ignored) and are skipped when it's missing.
 
 - **Writes go over REST, pushes over Socket.IO.** The client never mutates state over the socket; every
   endpoint broadcasts what changed (`board:element`, `log:new`, `character:updated`, …). On (re)connect the
-  client refetches everything, so missed events don't matter.
+  client refetches everything, so missed events don't matter. The one exception is `board:preview`: the DM's
+  element geometry while dragging (~20/s), relayed to the other clients and never stored; the drop is a PATCH.
 - **Auth**: 16-char access tokens shown as `XXXX-XXXX-XXXX-XXXX` (case and dashes ignored), stored hashed
   with only the last 4 kept for display. Users have their own ids; reissuing a token bumps a `token_version`
   that kills old sessions and drops their sockets. Wrong tokens are rate-limited (10/min per IP).
@@ -41,7 +42,14 @@ plus filled examples; git-ignored) and are skipped when it's missing.
 - **PDF import** (`pdf_import.py`) maps the RTG fillable sheet's (messy) field names onto our schema.
   The whole import is one undoable edit.
 - **Every character is also a resource** (`type: "sheet"`) so the DM can drag it onto the board. Players can
-  view (not edit) another character's sheet only while it's on the board.
+  view (not edit) another character's sheet only while it's on the board (and not hidden).
+- **Board**: an 8000×8000 world with pan (drag empty space, space-drag or middle mouse) and zoom (wheel or
+  pinch, 25–400%); the view is remembered per browser. Elements show a resource (images with `map: true` get
+  the cyan MAP frame) or are tokens (`token: {kind: pc|enemy}`; a PC diamond takes its player's colour).
+  `hidden` elements go to the DM only; un-hiding one reaches players as if just placed. `z: "up"|"down"`
+  moves one place and renumbers the stack. Keys (board or dock focused, never while typing): D draw,
+  G grab, R resize (Shift keeps the shape), T rotate, X delete tool / delete selection, ] [ forward/back
+  (Shift: to front/back), H hide, Esc deselect then drop the tool.
 - **Dice** are rolled server-side. `/api/log/roll` takes standard notation (`2d6+1`); `/api/log/check` does a
   Cyberpunk check from a sheet (1d10 + STAT + skill, crit on 10/1, −2 when Seriously Wounded). DM rolls can be
   hidden: players see "made a hidden roll".
@@ -60,11 +68,11 @@ Everything has a class to hook into:
 
 | area | root class |
 |---|---|
-| main layout | `.screen-main > .topbar, .main-area, .dock` |
+| main layout | `.screen-main > .topbar, .main-area > .board-wrap > .board, .dock` |
 | left drawer (sheet) | `.drawer-left.sheet-drawer` → `.sheet-chips`, `.sheet-panel.sheet-editing` → `.sp-head`, `.sp-vitals`, `.sp-tabs`, `.sp-body.sp-tab-{stats,cyber,gear,bio,notes}`, `.sp-editlog` / `.sp-footer` |
 | right drawer (log) | `.drawer-right.log-drawer` → `.log-entry.log-{chat,roll}`, `.log-hidden`, `.roll-crit.crit-{success,failure}` |
-| board | `.board.board-tool-{none,draw,grab,resize,rotate,delete}` (+ `.board-editing` while the DM has an element tool) → `.board-world`, `.board-element-{image,gif,pdf,sheet,…}`, `.resize-handle-{nw,ne,sw,se}`, `.element-controls`, `.board-strokes` |
-| dock | `.dock` → `.dock-tools .tool.active`, `.dock-tray .tray-item-{type}` |
+| board | `.board.board-tool-{none,draw,grab,resize,rotate,delete}` (+ `.board-editing`, `.board-space`, `.board-panning`) → `.board-world` (`--inv` = 1/zoom), `.board-element-{map,image,gif,pdf,sheet,token-pc,token-enemy}.is-hidden.is-selected > .element-body`, `.hidden-tag`, `.resize-handle-{nw,ne,sw,se}`, `.map-frame > .map-head`, `.sheet-card > .sc-head, .sc-body`, `.board-strokes`; screen-space `.board-toolbar`, `.board-zoom` |
+| dock | `.dock.dock-dm` → `.dock-tabs .dock-tab.on`, `.dock-assets .thumb`, `.dock-row .dock-tool.active`, `.dock-inks .ink.on`, `.dock-widths`, `.dock-text`; `.dock.dock-player` (hex capsule, `--own` = your colour) |
 | sheet inputs | `.field.field-{text,number,textarea}`, `.stepper`, `.flagged` (uncertain import values), `.skill-row`, `.weapon-card`, `.person-tag.tag-{friend,enemy,romance}` |
 | onboarding | `.screen-onboard` → `.onboard-panel`, `.token-input`, `.token-cells`, `.swatch`, `.choice-card`, `.connected-bar` |
 | dialogs | `.crew-dialog` (`.crew-row`, `.crew-token`), `.profile-dialog` |

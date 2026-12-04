@@ -87,6 +87,8 @@ def upload():
             "created_by": g.user["id"],
             "created_at": time.time(),
             "tray": is_dm and request.form.get("tray", "true") != "false",
+            # images uploaded as maps get the cyan MAP frame on the board and sit in the MAPS tab
+            "map": rtype in ("image", "gif") and request.form.get("map") == "true",
         }
     )
     if r["tray"]:
@@ -107,6 +109,8 @@ def rename(resource_id: str):
         fields["name"] = str(data["name"])[:120]
     if "tray" in data:
         fields["tray"] = bool(data["tray"])
+    if "map" in data:
+        fields["map"] = bool(data["map"]) and r["type"] in ("image", "gif")
     r = store.resources.update(resource_id, fields)
     emit_dm("resources:changed", {})
     emit_all("resource:updated", resource_out(r))
@@ -127,7 +131,7 @@ def delete(resource_id: str):
         (_upload_dir() / r["file"]).unlink(missing_ok=True)
     for el in store.board_elements.find(resource_id=resource_id):
         store.board_elements.delete(el["id"])
-        emit_all("board:element:deleted", {"id": el["id"]})
+        (emit_dm if el.get("hidden") else emit_all)("board:element:deleted", {"id": el["id"]})
     emit_dm("resources:changed", {})
     return jsonify(ok=True)
 

@@ -32,49 +32,72 @@ html, body, #root { margin: 0; height: 100%; }
 .dice-builder, .chat-form { display: flex; gap: 4px; padding-top: 4px; }
 .chat-form input { flex: 1; }
 
-/* --- board */
-.board { flex: 1; overflow: auto; position: relative; }
-.board-world { position: relative; background-image: radial-gradient(#8884 1px, transparent 1px); background-size: 40px 40px; }
-/* elements render bare (just the image/page); the frame only shows while the DM edits the board */
-.board-element { position: absolute; overflow: hidden; user-select: none; }
-.board-editing .board-element { outline: 1px solid #888; }
-.board-element > img, .board-element > iframe, .board-element > video { width: 100%; height: 100%; object-fit: contain; border: 0; display: block; }
+/* --- board (components/Board.tsx): a WORLD x WORLD surface, panned and zoomed with a transform */
+.board-wrap { flex: 1; min-width: 0; position: relative; display: flex; }
+.board { flex: 1; overflow: hidden; position: relative; touch-action: none; outline: none; }
+.board-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.board-element { position: absolute; user-select: none; }
+/* elements render bare (just the image/page); frames only for maps, cards and the DM's selection */
+.element-body { width: 100%; height: 100%; overflow: hidden; }
+.element-body > img, .element-body > iframe, .element-body > video { width: 100%; height: 100%; object-fit: contain; border: 0; display: block; }
 .board-strokes { position: absolute; left: 0; top: 0; z-index: 100000; }
+.board-tool-none, .board-space, .board-space .board-element { cursor: grab; }
+.board-panning, .board-panning * { cursor: grabbing !important; }
 .board-tool-grab .board-element { cursor: move; }
 .board-tool-resize .board-element { cursor: nwse-resize; }
+.board-tool-rotate .board-element { cursor: alias; }
 .board-tool-delete .board-element { cursor: not-allowed; }
 .board-tool-draw .board-world { cursor: crosshair; }
+/* iframes/videos would swallow the pointer while moving or resizing */
+.board-editing .element-body > :is(iframe, video, audio) { pointer-events: none; }
 /* PDFs: rendered by pdf.js into a canvas (components/PdfView.tsx), not the browser's viewer */
 .pdf-view { width: 100%; height: 100%; display: flex; flex-direction: column; }
 .pdf-page { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .pdf-controls { display: flex; gap: 6px; align-items: center; justify-content: center; }
-/* corner resize handles (DM, grab/resize tools) */
-.resize-handle { position: absolute; width: 12px; height: 12px; z-index: 2; background: #fff; border: 1px solid #000; }
-.resize-handle-nw { left: 0; top: 0; cursor: nwse-resize; }
-.resize-handle-se { right: 0; bottom: 0; cursor: nwse-resize; }
-.resize-handle-ne { right: 0; top: 0; cursor: nesw-resize; }
-.resize-handle-sw { left: 0; bottom: 0; cursor: nesw-resize; }
-/* iframes/videos would swallow the pointer while moving or resizing */
-.board-tool-grab .board-element > :is(iframe, video, audio),
-.board-tool-resize .board-element > :is(iframe, video, audio),
-.board-tool-rotate .board-element > :is(iframe, video, audio) { pointer-events: none; }
-.board-tool-rotate .board-element { cursor: alias; }
-.element-controls { position: absolute; top: 0; right: 14px; z-index: 1; display: flex; gap: 2px; background: #fffc; }
-.sheet-card { padding: 4px; height: 100%; overflow: auto; }
-.sheet-card-portrait { max-width: 64px; float: right; }
-.sheet-card-stats { display: flex; flex-wrap: wrap; gap: 6px; }
+/* selection corners; --inv (1/zoom) keeps chrome the same size on screen at any zoom */
+.resize-handle { position: absolute; width: calc(10px * var(--inv)); height: calc(10px * var(--inv)); z-index: 2; }
+.resize-handle-nw { left: calc(-14px * var(--inv)); top: calc(-14px * var(--inv)); cursor: nwse-resize; }
+.resize-handle-se { right: calc(-14px * var(--inv)); bottom: calc(-14px * var(--inv)); cursor: nwse-resize; }
+.resize-handle-ne { right: calc(-14px * var(--inv)); top: calc(-14px * var(--inv)); cursor: nesw-resize; }
+.resize-handle-sw { left: calc(-14px * var(--inv)); bottom: calc(-14px * var(--inv)); cursor: nesw-resize; }
+.hidden-tag { position: absolute; left: 0; top: 100%; margin-top: calc(4px * var(--inv)); font-size: calc(11px * var(--inv)); white-space: nowrap; pointer-events: none; }
+.board-toolbar { position: absolute; z-index: 100001; display: flex; }
+.board-zoom { position: absolute; top: 12px; right: 12px; z-index: 100001; display: flex; }
+.map-frame { width: 100%; height: 100%; display: flex; flex-direction: column; }
+.map-head { display: flex; justify-content: space-between; white-space: nowrap; overflow: hidden; flex-shrink: 0; }
+.map-title { overflow: hidden; min-width: 0; }
+.map-img { flex: 1; min-height: 0; }
+.map-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.token { width: 100%; height: 100%; }
+.token-pc { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.token-enemy { box-sizing: border-box; display: grid; place-items: center; line-height: 1; }
+.sheet-card { width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+.sc-head { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; overflow: hidden; flex-shrink: 0; }
+.sc-name { overflow: hidden; text-overflow: ellipsis; }
+.sc-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 3px; column-gap: 10px; overflow: hidden; }
+.sc-bar { grid-column: 1 / -1; }
+.sc-weapon { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* --- dock */
-.dock { display: flex; gap: 12px; align-items: flex-start; border-top: 1px solid; padding: 4px; max-height: 160px; }
-.dock-tools { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
-.tool.active { font-weight: bold; text-decoration: underline; }
-.my-color { display: inline-block; width: 20px; height: 20px; }
-.dock-tray { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.tray-actions { display: flex; gap: 4px; }
-.upload-btn { cursor: pointer; border: 1px solid; padding: 0 4px; }
-.tray-items { display: flex; gap: 6px; overflow-x: auto; list-style: none; padding: 0; margin: 4px 0 0; }
-.tray-item { border: 1px solid; padding: 2px; cursor: grab; display: flex; flex-direction: column; min-width: 90px; max-width: 120px; }
-.tray-item img { max-height: 48px; object-fit: contain; }
+/* --- dock (components/Dock.tsx): floats bottom-centre over the board */
+.dock { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 100002; width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; }
+.dock-dm { display: flex; flex-direction: column; }
+.dock-tabs, .dock-row, .dock-player { display: flex; align-items: stretch; }
+.dock-row, .dock-player { flex-wrap: wrap; }
+.dock-row > *, .dock-player > * { flex-shrink: 0; }
+.dock-player { align-items: center; }
+.dock-upload { margin-left: auto; display: flex; align-items: center; cursor: pointer; }
+.dock-assets { display: flex; gap: 6px; overflow-x: auto; }
+.thumb { position: relative; flex: 0 0 76px; width: 76px; height: 52px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; cursor: grab; }
+.thumb-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.thumb-kind, .thumb-name { position: relative; }
+.thumb-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thumb-actions { position: absolute; top: 2px; right: 2px; display: none; gap: 2px; }
+.thumb:hover .thumb-actions, .thumb:focus-within .thumb-actions { display: flex; }
+.dock-tool { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.dock-inks, .dock-widths { display: flex; align-items: center; }
+.ink-custom { position: relative; display: inline-block; }
+.ink-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* --- character sheet (components/sheet/SheetPanel.tsx) */
 .sheet-drawer { display: flex; flex-direction: column; overflow: hidden; }

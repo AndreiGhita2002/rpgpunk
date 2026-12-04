@@ -89,12 +89,24 @@ export interface Resource {
   mime?: string
   character_id?: string
   tray: boolean
+  /** images shown in the cyan MAP frame, listed under MAPS in the tray */
+  map?: boolean
+}
+
+export interface BoardToken {
+  kind: 'pc' | 'enemy'
+  label: string
+  user_id?: string
 }
 
 export interface BoardElement {
   id: string
-  resource_id: string
+  /** null for tokens */
+  resource_id: string | null
   resource: Resource | null
+  token?: BoardToken
+  /** DM only: players never receive hidden elements */
+  hidden: boolean
   x: number
   y: number
   w: number

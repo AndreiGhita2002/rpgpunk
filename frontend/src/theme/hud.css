@@ -374,3 +374,106 @@ button.skill-row:disabled { opacity: 1; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .shake { animation: none; } }
 .hidden-toggle { text-align: left; font-size: 12px; color: var(--yellow); border: 1px dashed color-mix(in srgb, var(--yellow) 55%, transparent); }
 .hidden-toggle.on { background: var(--yellow); color: var(--bg); border: 1px solid var(--yellow); }
+
+/* --- board (DMView / NetrunnerSheet artboards) */
+.board { background-color: var(--board); }
+.board:focus-visible { box-shadow: inset 0 0 0 2px var(--cyan); }
+.board-world {
+  background-color: var(--board);
+  background-image: radial-gradient(var(--line) 1.2px, transparent 1.2px); background-size: 24px 24px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.board-editing .board-element:not(.is-selected) { outline: calc(1px * var(--inv)) dashed color-mix(in srgb, var(--muted) 35%, transparent); }
+.board-element.is-selected { outline: calc(1px * var(--inv)) dashed var(--yellow); outline-offset: calc(5px * var(--inv)); }
+.board-element.is-hidden > .element-body { opacity: 0.55; }
+.board-element.is-hidden { outline: calc(2px * var(--inv)) dashed var(--yellow); }
+.hidden-tag { color: var(--yellow); background: var(--bg); padding: 1px 4px; }
+.resize-handle { background: var(--yellow); }
+.element-missing { color: var(--magenta); padding: 8px; border: 1px dashed var(--magenta); height: 100%; box-sizing: border-box; }
+
+.board-toolbar { background: var(--bg); border: 1px solid var(--yellow); }
+.board-toolbar button {
+  width: 36px; height: 34px; min-height: 0; padding: 0; background: none; border: none;
+  border-right: 1px solid color-mix(in srgb, var(--yellow) 33%, transparent); color: var(--yellow); font-size: 16px;
+}
+.board-toolbar button:last-child { border-right: none; }
+.board-toolbar button.on { background: color-mix(in srgb, var(--yellow) 20%, transparent); }
+.board-toolbar button.danger { color: var(--magenta); }
+
+.board-zoom { background: color-mix(in srgb, var(--bg) 90%, transparent); border: 1px solid var(--line); }
+.board-zoom button { border: none; min-height: 30px; padding: 0 10px; color: var(--muted); font-size: 14px; }
+.board-zoom button:hover { color: var(--text); }
+.board-zoom .zoom-pct { min-width: 56px; color: var(--cyan); font-size: 12px; }
+
+.board-element-map { box-shadow: 0 0 0 4px var(--bg), 0 0 0 5px color-mix(in srgb, var(--cyan) 33%, transparent); }
+.map-frame { border: 1px solid var(--cyan); background: #0b1420; box-sizing: border-box; }
+.map-head { color: var(--cyan); padding: 4px 10px; background: color-mix(in srgb, var(--cyan) 13%, transparent); }
+.map-z { color: var(--muted); padding-left: 8px; }
+.token-enemy { border: 2px solid var(--magenta); color: var(--magenta); background: var(--bg); }
+.board-element.is-hidden .token-enemy { border-style: dashed; }
+
+.sheet-card { background: var(--bg); border: 1px solid var(--card, var(--magenta)); box-sizing: border-box; font-size: 13px; }
+.sheet-card-pc { --card: var(--cyan); }
+.sc-head { background: var(--card, var(--magenta)); color: var(--bg); padding: 4px 10px; font-family: var(--font-head); font-weight: 700; letter-spacing: 1px; }
+.sc-body { padding: 8px 10px; }
+.sc-k { color: var(--muted); }
+.sc-bad { color: var(--magenta); }
+.sc-bar { margin: 2px 0 4px; }
+.sc-bar .seg { height: 6px; }
+
+/* --- dock */
+.dock-dm { background: color-mix(in srgb, var(--bg) 95%, transparent); border: 1px solid var(--yellow); }
+.dock-tabs { border-bottom: 1px solid color-mix(in srgb, var(--yellow) 33%, transparent); }
+.dock-tab { font-size: 12px; letter-spacing: 1px; padding: 6px 12px; min-height: 30px; border: none; border-right: 1px solid color-mix(in srgb, var(--yellow) 20%, transparent); color: var(--muted); }
+.dock-tab.on { background: color-mix(in srgb, var(--yellow) 13%, transparent); color: var(--yellow); }
+.dock-upload { color: var(--green); font-size: 12px; padding: 0 10px; border-left: 1px solid color-mix(in srgb, var(--yellow) 33%, transparent); }
+.dock-tray-toggle { border: none; border-left: 1px solid color-mix(in srgb, var(--yellow) 33%, transparent); color: var(--muted); font-size: 12px; padding: 0 10px; min-height: 30px; }
+.dock-tabs .dock-tray-toggle:only-child { margin-left: auto; border-left: none; color: var(--yellow); letter-spacing: 1px; }
+.dock-assets { padding: 8px; border-bottom: 1px solid color-mix(in srgb, var(--yellow) 33%, transparent); }
+.thumb { border: 1px solid var(--line); background: var(--cell); padding: 4px; }
+.thumb:hover { border-color: var(--muted); }
+.thumb-img { opacity: 0.35; }
+.thumb-kind { font-size: 10px; letter-spacing: 1px; }
+.thumb-name { font-size: 11px; color: var(--text); }
+.thumb-actions button { min-height: 0; width: 20px; height: 20px; padding: 0; font-size: 11px; background: var(--bg); border: 1px solid var(--line); }
+.thumb-actions button.danger { color: var(--magenta); }
+button.thumb-new { align-items: center; justify-content: center; color: var(--green); border-style: dashed; cursor: pointer; font-size: 12px; }
+.dock-empty { align-self: center; padding: 0 6px; }
+.dock-error { color: var(--magenta); font-size: 12px; align-self: center; }
+
+.dock-tool {
+  width: 48px; min-height: 52px; gap: 1px; padding: 0; border: none;
+  border-right: 1px solid color-mix(in srgb, var(--accent) 20%, transparent); background: transparent; color: var(--text);
+}
+.dock-tool.active { background: var(--accent); color: var(--bg); }
+.dock-tool:disabled { color: var(--dim); }
+.dock-glyph { font-size: 18px; line-height: 1; }
+.dock-key { font-size: 10px; opacity: 0.8; }
+.dock-inks { gap: 4px; padding: 0 10px; }
+.ink { width: 22px; height: 22px; min-height: 0; padding: 0; border: none; }
+.ink.on { outline: 2px solid var(--text); outline-offset: 2px; }
+.ink-custom { box-sizing: border-box; border: 1px dashed var(--muted); }
+.ink-custom:not(.on)::after { content: '+'; position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 14px; pointer-events: none; }
+.dock-ink-hex { color: var(--muted); margin-left: 4px; font-size: 12px; width: 7ch; }
+.dock-widths { gap: 2px; padding: 0 8px; border-left: 1px solid color-mix(in srgb, var(--accent) 20%, transparent); }
+.dock-wbtn { width: 28px; min-height: 36px; padding: 0 4px; border: 1px solid transparent; display: flex; align-items: center; }
+.dock-wbtn > span { display: block; width: 100%; }
+.dock-wbtn.on { border-color: var(--muted); }
+.dock-text {
+  border: none; border-left: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
+  min-height: 52px; padding: 0 10px; font-size: 12px; color: var(--text); white-space: nowrap;
+}
+.dock-text.danger { color: var(--magenta); }
+.dock-text:disabled { color: var(--dim); }
+
+/* player dock: hexagonal capsule, active tool in your own colour */
+.dock-player {
+  gap: 10px; padding: 8px 22px; background: color-mix(in srgb, var(--bg) 94%, transparent);
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 14px 100%, 0 50%);
+  box-shadow: inset 0 1px 0 var(--magenta), inset 0 -1px 0 var(--magenta);
+}
+.dock-player .dock-tool { width: 44px; min-height: 44px; border: 1px solid color-mix(in srgb, var(--muted) 33%, transparent); }
+.dock-player .dock-tool.active { background: var(--own); border-color: var(--own); }
+.dock-player .dock-text, .dock-player .dock-widths { border: none; min-height: 44px; }
+.dock-player .dock-text { border: 1px solid color-mix(in srgb, var(--muted) 33%, transparent); }
+.dock-swatch-own { display: block; width: 20px; height: 20px; outline: 2px solid var(--text); outline-offset: 2px; margin: 0 4px; }

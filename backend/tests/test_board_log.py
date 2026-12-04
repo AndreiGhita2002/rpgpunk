@@ -70,3 +70,102 @@ def test_pdf_page_is_shared(dm, player, sio):
     assert player.get("/api/board").json["elements"][0]["page"] == 3
     pushed = [e["args"][0] for e in sio.get_received() if e["name"] == "board:element"]
     assert pushed and pushed[-1]["page"] == 3
+
+
+def _png(dm, name="Img", **form):
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+    r = dm.post("/api/resources", data={"file": (io.BytesIO(png), f"{name}.png"), "name": name, **form},
+                content_type="multipart/form-data")
+    assert r.status_code == 201, r.json
+    return r.json
+
+
+def test_hidden_elements_reach_the_dm_only(app, dm, player, sio):
+    dm_sio = socketio_client(app, dm)
+    rid = _png(dm)["id"]
+    sio.get_received()
+    el = dm.post("/api/board/elements", json={"resource_id": rid, "x": 0, "y": 0, "hidden": True}).json
+    assert el["hidden"] is True
+    assert player.get("/api/board").json["elements"] == []
+    assert [e["id"] for e in dm.get("/api/board").json["elements"]] == [el["id"]]
+    assert not [e for e in sio.get_received() if e["name"] == "board:element"]
+    assert [e for e in dm_sio.get_received() if e["name"] == "board:element"]
+
+    # un-hiding reaches players like a new element; hiding again takes it away
+    dm.patch(f"/api/board/elements/{el['id']}", json={"hidden": False})
+    got = [e["args"][0] for e in sio.get_received() if e["name"] == "board:element"]
+    assert got and got[0]["id"] == el["id"] and got[0]["hidden"] is False
+    dm.patch(f"/api/board/elements/{el['id']}", json={"hidden": True})
+    assert [e["args"][0] for e in sio.get_received() if e["name"] == "board:element:deleted"] == [{"id": el["id"]}]
+
+    # live drag previews of hidden elements stay with the DM too
+    dm_sio.emit("board:preview", {"id": el["id"], "x": 5, "y": 6})
+    assert not [e for e in sio.get_received() if e["name"] == "board:preview"]
+    dm.patch(f"/api/board/elements/{el['id']}", json={"hidden": False})
+    sio.get_received()
+    dm_sio.emit("board:preview", {"id": el["id"], "x": 5, "y": 6, "w": True})
+    got = [e["args"][0] for e in sio.get_received() if e["name"] == "board:preview"]
+    assert got == [{"id": el["id"], "x": 5.0, "y": 6.0}]
+    # players can't send previews
+    sio.emit("board:preview", {"id": el["id"], "x": 99})
+    assert not [e for e in dm_sio.get_received() if e["name"] == "board:preview"]
+
+
+def test_hidden_sheet_stays_private(dm, player, make_player):
+    other = make_player("Rook", "#87d7ff")
+    c = dm.post("/api/characters", json={"kind": "npc", "handle": "Tyger"}).json
+    el = dm.post("/api/board/elements", json={"resource_id": c["resource_id"], "x": 0, "y": 0, "hidden": True}).json
+    assert other.get(f"/api/characters/{c['id']}").status_code == 403
+    dm.patch(f"/api/board/elements/{el['id']}", json={"hidden": False})
+    assert other.get(f"/api/characters/{c['id']}").status_code == 200
+
+
+def test_tokens_and_stacking(dm, player, store):
+    pid = store.users.find_one(name="V")["id"]
+    a = dm.post("/api/board/elements", json={"token": {"kind": "pc", "user_id": pid}, "x": 1, "y": 2}).json
+    assert a["token"] == {"kind": "pc", "label": "", "user_id": pid} and a["w"] == 40 and a["resource"] is None
+    b = dm.post("/api/board/elements", json={"token": {"kind": "enemy", "label": "ganger"}, "x": 0, "y": 0}).json
+    c = dm.post("/api/board/elements", json={"token": {"kind": "enemy"}, "x": 0, "y": 0}).json
+    assert dm.post("/api/board/elements", json={"token": {"kind": "dragon"}}).status_code == 400
+    dm_id = store.users.find_one(name="DM")["id"]
+    assert dm.post("/api/board/elements", json={"token": {"kind": "pc", "user_id": dm_id}}).status_code == 400
+    assert player.post("/api/board/elements", json={"token": {"kind": "enemy"}}).status_code == 403
+
+    def order():
+        return [e["id"] for e in sorted(dm.get("/api/board").json["elements"], key=lambda e: e["z"])]
+
+    assert order() == [a["id"], b["id"], c["id"]]
+    dm.patch(f"/api/board/elements/{a['id']}", json={"z": "up"})
+    assert order() == [b["id"], a["id"], c["id"]]
+    dm.patch(f"/api/board/elements/{c['id']}", json={"z": "down"})
+    dm.patch(f"/api/board/elements/{c['id']}", json={"z": "down"})
+    dm.patch(f"/api/board/elements/{c['id']}", json={"z": "down"})  # already at the bottom
+    assert order() == [c["id"], b["id"], a["id"]]
+    assert sorted(e["z"] for e in dm.get("/api/board").json["elements"]) == [1, 2, 3]
+
+    # deleting the player takes their token with them
+    assert dm.delete(f"/api/users/{pid}").status_code == 200
+    assert a["id"] not in order()
+
+
+def test_clear_mine(dm, player, make_player):
+    other = make_player("Rook", "#87d7ff")
+    mine = player.post("/api/board/strokes", json={"points": [[0, 0], [1, 1]]}).json
+    theirs = other.post("/api/board/strokes", json={"points": [[0, 0], [1, 1]]}).json
+    assert player.delete("/api/board/strokes").status_code == 403
+    assert player.delete("/api/board/strokes?mine=1").json["deleted"] == 1
+    ids = [s["id"] for s in dm.get("/api/board").json["strokes"]]
+    assert mine["id"] not in ids and theirs["id"] in ids
+    assert dm.delete("/api/board/strokes").status_code == 200
+    assert dm.get("/api/board").json["strokes"] == []
+
+
+def test_map_flag(dm):
+    r = _png(dm, "Market", map="true")
+    assert r["map"] is True
+    assert dm.patch(f"/api/resources/{r['id']}", json={"map": False}).json["map"] is False
+
+
+def socketio_client(app, client):
+    from rpgpunk.realtime import socketio
+    return socketio.test_client(app, flask_test_client=client)

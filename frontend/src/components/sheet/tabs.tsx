@@ -555,7 +555,7 @@ export function NotesTab(c: Ctx) {
 /** Portrait upload (edit mode). */
 export function PortraitInput({ sheet, commit }: { sheet: Sheet; commit: Commit }) {
   const upload = async (file: File) => {
-    const r = await api.upload(file, sheet.handle || 'portrait')
+    const r = await api.upload(file, { name: sheet.handle || 'portrait' })
     commit([{ path: 'image', value: r.url }])
   }
   return (

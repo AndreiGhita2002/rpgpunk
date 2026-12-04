@@ -66,22 +66,28 @@ export const api = {
 
   // resources
   resources: () => get<Resource[]>('/api/resources'),
-  upload: (file: File, name?: string) =>
-    request<Resource>('POST', '/api/resources', form(file, name ? { name } : {})),
+  upload: (file: File, opts: { name?: string; map?: boolean } = {}) =>
+    request<Resource>('POST', '/api/resources', form(file, {
+      ...(opts.name ? { name: opts.name } : {}), ...(opts.map ? { map: 'true' } : {}),
+    })),
   renameResource: (id: string, name: string) => patch<Resource>(`/api/resources/${id}`, { name }),
+  setResourceMap: (id: string, map: boolean) => patch<Resource>(`/api/resources/${id}`, { map }),
   deleteResource: (id: string) => del(`/api/resources/${id}`),
 
   // board
   board: () => get<{ elements: BoardElement[]; strokes: Stroke[] }>('/api/board'),
   placeElement: (resource_id: string, x: number, y: number) =>
     post<BoardElement>('/api/board/elements', { resource_id, x, y }),
-  updateElement: (id: string, fields: Partial<Pick<BoardElement, 'x' | 'y' | 'w' | 'h' | 'rotation' | 'page'>> & { z?: number | 'top' | 'bottom' }) =>
+  placeToken: (token: { kind: 'pc' | 'enemy'; user_id?: string; label?: string }, x: number, y: number) =>
+    post<BoardElement>('/api/board/elements', { token, x, y }),
+  updateElement: (id: string, fields: Partial<Pick<BoardElement, 'x' | 'y' | 'w' | 'h' | 'rotation' | 'page' | 'hidden'>> & { z?: number | 'top' | 'bottom' | 'up' | 'down' }) =>
     patch<BoardElement>(`/api/board/elements/${id}`, fields),
   deleteElement: (id: string) => del(`/api/board/elements/${id}`),
   addStroke: (points: [number, number][], width: number, color?: string) =>
     post<Stroke>('/api/board/strokes', { points, width, color }),
   deleteStroke: (id: string) => del(`/api/board/strokes/${id}`),
   clearStrokes: () => del('/api/board/strokes'),
+  clearMyStrokes: () => del('/api/board/strokes?mine=1'),
 
   // log
   log: (before?: number) => get<LogMessage[]>(`/api/log${before ? `?before=${before}` : ''}`),

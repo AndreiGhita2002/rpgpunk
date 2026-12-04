@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { api, ApiError } from '../api'
 import { useSocket } from '../socket'
 import type { BoardElement, CharacterSummary, LogMessage, Me, Resource, Rules, Stroke, User } from '../types'
-import Board, { type Tool } from '../components/Board'
+import Board, { type BoardPreview, type Tool } from '../components/Board'
 import Dock from '../components/Dock'
 import SheetDrawer from '../components/SheetDrawer'
 import LogDrawer from '../components/LogDrawer'
@@ -30,8 +30,9 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   const [charVersion, setCharVersion] = useState<Record<string, number>>({})
 
   const [tool, setTool] = useState<Tool | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [drawColor, setDrawColor] = useState(me.color)
-  const [drawWidth, setDrawWidth] = useState(3)
+  const [drawWidth, setDrawWidth] = useState(4)
   const [sheetOpen, setSheetOpen] = useState(true)
   const [logOpen, setLogOpen] = useState(true)
   const [adminOpen, setAdminOpen] = useState(false)
@@ -56,7 +57,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
 
   const bump = (id: string) => setCharVersion((v) => ({ ...v, [id]: (v[id] ?? 0) + 1 }))
 
-  useSocket(
+  const emit = useSocket(
     {
       'log:new': (m: LogMessage) => setLog((l) => (l.some((x) => x.id === m.id) ? l : [...l, m])),
       'board:element': (el: BoardElement) => {
@@ -73,6 +74,9 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
       },
       'board:stroke': (s: Stroke) => setStrokes((ss) => (ss.some((x) => x.id === s.id) ? ss : [...ss, s])),
       'board:stroke:deleted': ({ id }: { id: string }) => setStrokes((ss) => ss.filter((x) => x.id !== id)),
+      'board:strokes:deleted': ({ ids }: { ids: string[] }) => setStrokes((ss) => ss.filter((x) => !ids.includes(x.id))),
+      // another DM dragging: live geometry, the real update follows on drop
+      'board:preview': ({ id, ...geo }: BoardPreview) => setElements((els) => els.map((el) => (el.id === id ? { ...el, ...geo } : el))),
       'board:strokes:cleared': () => setStrokes([]),
       'character:updated': ({ id, summary }: { id: string; summary: CharacterSummary }) => {
         bump(id)
@@ -108,16 +112,6 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
 
   // Tools can't stay on a DM-only tool if DM rights are removed mid-session.
   const effectiveTool: Tool | null = me.is_dm || tool === 'draw' || tool === 'delete' ? tool : null
-
-  // Esc puts the tool down (unless you're typing somewhere).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const typing = e.target instanceof Element && e.target.closest('input, textarea, select')
-      if (e.key === 'Escape' && !typing) setTool(null)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
 
   const openSheet = (id: string) => {
     setSheetId(id)
@@ -161,17 +155,39 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
           aria-label={sheetOpen ? 'Collapse character sheet' : 'Open character sheet'}>
           {sheetOpen ? '◂' : '▸'} {me.is_dm ? 'SHEETS' : 'SHEET'}
         </button>
-        <Board
-          me={me}
-          elements={elements}
-          strokes={strokes}
-          tool={effectiveTool}
-          drawColor={drawColor}
-          drawWidth={drawWidth}
-          characterVersion={charVersion}
-          setElements={setElements}
-          onOpenSheet={openSheet}
-        />
+        <div className="board-wrap">
+          <Board
+            me={me}
+            users={users}
+            elements={elements}
+            strokes={strokes}
+            tool={effectiveTool}
+            setTool={setTool}
+            selectedId={selectedId}
+            setSelectedId={setSelectedId}
+            drawColor={drawColor}
+            drawWidth={drawWidth}
+            characterVersion={charVersion}
+            setElements={setElements}
+            onOpenSheet={openSheet}
+            emitPreview={(p) => emit('board:preview', p)}
+          />
+          <Dock
+            me={me}
+            users={users}
+            characters={characters}
+            tool={effectiveTool}
+            setTool={setTool}
+            selected={elements.find((e) => e.id === selectedId) ?? null}
+            drawColor={drawColor}
+            setDrawColor={setDrawColor}
+            drawWidth={drawWidth}
+            setDrawWidth={setDrawWidth}
+            resources={resources}
+            strokes={strokes}
+            onOpenSheet={openSheet}
+          />
+        </div>
         <button className="drawer-tab drawer-tab-right" onClick={() => setLogOpen((o) => !o)} aria-expanded={logOpen}
           aria-label={logOpen ? 'Collapse game log' : 'Open game log'}>
           {logOpen ? '▸' : '◂'} LOG
@@ -182,19 +198,6 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
           return older.length
         }} />
       </div>
-
-      <Dock
-        me={me}
-        tool={effectiveTool}
-        setTool={setTool}
-        drawColor={drawColor}
-        setDrawColor={setDrawColor}
-        drawWidth={drawWidth}
-        setDrawWidth={setDrawWidth}
-        resources={resources}
-        strokes={strokes}
-        onOpenSheet={openSheet}
-      />
 
       {adminOpen && me.is_dm && (
         <CrewDialog me={me} users={users} characters={characters} onClose={() => setAdminOpen(false)} />

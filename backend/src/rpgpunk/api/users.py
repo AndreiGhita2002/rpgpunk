@@ -222,6 +222,10 @@ def delete_user(user_id: str):
     # Their character stays (the DM can reassign or delete it) but loses its owner.
     for c in store.characters.find(owner_id=user_id):
         store.characters.update(c["id"], {"owner_id": None})
+    # their map tokens go with them
+    for el in store.board_elements.find(lambda e: (e.get("token") or {}).get("user_id") == user_id):
+        store.board_elements.delete(el["id"])
+        emit_all("board:element:deleted", {"id": el["id"]})
     kick_user(user_id)
     emit_all("users:deleted", {"id": user_id})
     return jsonify(ok=True)

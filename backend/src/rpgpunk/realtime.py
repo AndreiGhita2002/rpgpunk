@@ -1,7 +1,9 @@
 """Socket.IO push channel.
 
 Clients never mutate state over the socket: all writes go through the REST API, which then
-broadcasts what changed. The socket is only used server -> client.
+broadcasts what changed. The one client -> server event is ``board:preview``: the DM's element
+geometry while dragging (~20/s), relayed to the other clients and never stored; the drop is a
+normal PATCH.
 
 Rooms: ``all`` (everyone), ``dm`` (DM accounts), ``players`` (non-DM), ``user:<id>``.
 """
@@ -67,6 +69,26 @@ def _register_handlers() -> None:
             _touch(uid)
             if not still_online:
                 emit_all("presence", {"user_id": uid, "online": False})
+
+    @socketio.on("board:preview")
+    def on_board_preview(data=None):
+        from . import get_store
+
+        with _lock:
+            uid = _sids.get(request.sid)
+        store = get_store()
+        user = store.users.get(uid) if uid else None
+        if not user or not user.get("is_dm") or not isinstance(data, dict):
+            return
+        el = store.board_elements.get(str(data.get("id", "")))
+        if not el:
+            return
+        out = {"id": el["id"]}
+        for k in ("x", "y", "w", "h", "rotation"):
+            v = data.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                out[k] = float(v)
+        socketio.emit("board:preview", out, to="dm" if el.get("hidden") else "all", skip_sid=request.sid)
 
 
 _register_handlers()

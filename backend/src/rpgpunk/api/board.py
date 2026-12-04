@@ -1,15 +1,20 @@
-"""The shared main board: placed game elements (DM-controlled) and freehand strokes (everyone)."""
+"""The shared main board: placed game elements (DM-controlled) and freehand strokes (everyone).
+
+Elements either show a resource (``resource_id``) or are a token (``token: {kind: pc|enemy}``).
+``hidden`` elements exist for the DM only: players never receive them, and un-hiding one
+reaches players as if it had just been placed.
+"""
 
 from __future__ import annotations
 
 import re
 import time
 
-from flask import Blueprint, abort, g, jsonify
+from flask import Blueprint, abort, g, jsonify, request
 
 from .. import get_store
 from ..auth import dm_required, login_required
-from ..realtime import emit_all
+from ..realtime import emit_all, emit_dm, emit_players
 from . import body
 from .resources import resource_out
 
@@ -20,11 +25,47 @@ MAX_STROKE_POINTS = 5000
 GEOMETRY = ("x", "y", "w", "h", "z", "rotation")
 
 
+TOKEN_KINDS = ("pc", "enemy")
+TOKEN_SIZE = 40.0
+
+
 def element_out(store, el: dict) -> dict:
     out = dict(el)
-    r = store.resources.get(el["resource_id"])
+    out.setdefault("hidden", False)
+    r = store.resources.get(el["resource_id"]) if el.get("resource_id") else None
     out["resource"] = resource_out(r) if r else None
     return out
+
+
+def visible(user: dict, el: dict) -> bool:
+    return bool(user.get("is_dm")) or not el.get("hidden")
+
+
+def emit_element(store, el: dict, was_hidden: bool | None = None) -> None:
+    """Send an element to whoever may see it; players lose it when it gets hidden."""
+    out = element_out(store, el)
+    if el.get("hidden"):
+        emit_dm("board:element", out)
+        if was_hidden is False:
+            emit_players("board:element:deleted", {"id": el["id"]})
+    else:
+        emit_all("board:element", out)
+
+
+def _restack(store, element_id: str, step: int) -> list[dict]:
+    """Move one element ``step`` places up/down the stack and renumber z as 1..n.
+
+    Returns every element whose z changed.
+    """
+    els = sorted(store.board_elements.all(), key=lambda e: (e.get("z", 0), e.get("ts", 0)))
+    i = next(i for i, e in enumerate(els) if e["id"] == element_id)
+    j = min(max(i + step, 0), len(els) - 1)
+    els.insert(j, els.pop(i))
+    changed = []
+    for n, e in enumerate(els, start=1):
+        if e.get("z") != n:
+            changed.append(store.board_elements.update(e["id"], {"z": n}))
+    return changed
 
 
 def _num(v, name: str) -> float:
@@ -37,7 +78,9 @@ def _num(v, name: str) -> float:
 @login_required
 def get_board():
     store = get_store()
-    els = sorted(store.board_elements.all(), key=lambda e: e.get("z", 0))
+    els = sorted(
+        (e for e in store.board_elements.all() if visible(g.user, e)), key=lambda e: e.get("z", 0)
+    )
     strokes = sorted(store.strokes.all(), key=lambda s: s.get("ts", 0))
     return jsonify(elements=[element_out(store, e) for e in els], strokes=strokes)
 
@@ -45,55 +88,80 @@ def get_board():
 @bp.post("/board/elements")
 @dm_required
 def place():
-    """Body: ``{resource_id, x, y, w?, h?}``. Placed on top of everything else."""
+    """Body: ``{resource_id, x, y, w?, h?, hidden?}`` or ``{token: {kind, user_id?, label?}, x, y}``.
+
+    Tokens: ``pc`` is a diamond in that player's colour, ``enemy`` a skull square.
+    Placed on top of everything else.
+    """
     store = get_store()
     data = body()
-    r = store.resources.get(data.get("resource_id", ""))
-    if not r:
-        abort(400, "no such resource")
-    if r["type"] == "sheet":
-        c = store.characters.get(r.get("character_id") or "")
-        if c and c.get("draft"):
-            abort(409, "that character is still being created")
     z = max([e.get("z", 0) for e in store.board_elements.all()] or [0]) + 1
-    el = store.board_elements.insert(
-        {
+    doc = {
+        "x": _num(data.get("x", 0), "x"),
+        "y": _num(data.get("y", 0), "y"),
+        "z": z,
+        "rotation": 0.0,
+        "hidden": bool(data.get("hidden", False)),
+        "placed_by": g.user["id"],
+        "ts": time.time(),
+    }
+    token = data.get("token")
+    if token is not None:
+        if not isinstance(token, dict) or token.get("kind") not in TOKEN_KINDS:
+            abort(400, "token.kind must be pc or enemy")
+        t = {"kind": token["kind"], "label": str(token.get("label") or "")[:40]}
+        if t["kind"] == "pc":
+            u = store.users.get(token.get("user_id") or "")
+            if not u or u.get("is_dm"):
+                abort(400, "token.user_id must be a player")
+            t["user_id"] = u["id"]
+        doc |= {"resource_id": None, "token": t, "w": TOKEN_SIZE, "h": TOKEN_SIZE}
+    else:
+        r = store.resources.get(data.get("resource_id", ""))
+        if not r:
+            abort(400, "no such resource")
+        if r["type"] == "sheet":
+            c = store.characters.get(r.get("character_id") or "")
+            if c and c.get("draft"):
+                abort(409, "that character is still being created")
+        sheet = r["type"] == "sheet"
+        doc |= {
             "resource_id": r["id"],
-            "x": _num(data.get("x", 0), "x"),
-            "y": _num(data.get("y", 0), "y"),
-            "w": _num(data.get("w", 320 if r["type"] == "sheet" else 400), "w"),
-            "h": _num(data.get("h", 420 if r["type"] == "sheet" else 300), "h"),
-            "z": z,
-            "rotation": 0.0,
-            "placed_by": g.user["id"],
-            "ts": time.time(),
+            "w": _num(data.get("w", 240 if sheet else 400), "w"),
+            "h": _num(data.get("h", 200 if sheet else 300), "h"),
         }
-    )
-    out = element_out(store, el)
-    emit_all("board:element", out)
-    return jsonify(out), 201
+    el = store.board_elements.insert(doc)
+    emit_element(store, el)
+    return jsonify(element_out(store, el)), 201
 
 
 @bp.patch("/board/elements/<element_id>")
 @dm_required
 def move(element_id: str):
-    """Body: any of ``x, y, w, h, z, rotation, page``. ``z: "top"|"bottom"`` also works.
+    """Body: any of ``x, y, w, h, z, rotation, page, hidden``.
 
+    ``z`` may also be ``"up"``/``"down"`` (one place, renumbering the stack) or ``"top"``/``"bottom"``.
     ``page`` is the 1-based page a PDF element shows to everyone.
     """
     store = get_store()
-    if not store.board_elements.get(element_id):
+    before = store.board_elements.get(element_id)
+    if not before:
         abort(404, "no such element")
     data = body()
     fields = {}
+    restacked: list[dict] = []
     for k in GEOMETRY:
         if k not in data:
             continue
-        if k == "z" and data[k] in ("top", "bottom"):
+        if k == "z" and data[k] in ("up", "down"):
+            restacked = _restack(store, element_id, 1 if data[k] == "up" else -1)
+        elif k == "z" and data[k] in ("top", "bottom"):
             zs = [e.get("z", 0) for e in store.board_elements.all()]
             fields["z"] = (max(zs) + 1) if data[k] == "top" else (min(zs) - 1)
         else:
             fields[k] = _num(data[k], k)
+    if "hidden" in data:
+        fields["hidden"] = bool(data["hidden"])
     if "page" in data:
         page = data["page"]
         if isinstance(page, bool) or not isinstance(page, int) or page < 1:
@@ -102,18 +170,23 @@ def move(element_id: str):
     for k in ("w", "h"):
         if k in fields and fields[k] < 10:
             fields[k] = 10.0
-    el = store.board_elements.update(element_id, fields)
-    out = element_out(store, el)
-    emit_all("board:element", out)
-    return jsonify(out)
+    for other in restacked:
+        if other["id"] != element_id:
+            emit_element(store, other)
+    el = store.board_elements.update(element_id, fields) if fields else store.board_elements.get(element_id)
+    emit_element(store, el, was_hidden=bool(before.get("hidden")))
+    return jsonify(element_out(store, el))
 
 
 @bp.delete("/board/elements/<element_id>")
 @dm_required
 def remove(element_id: str):
-    if not get_store().board_elements.delete(element_id):
+    store = get_store()
+    el = store.board_elements.get(element_id)
+    if not el:
         abort(404, "no such element")
-    emit_all("board:element:deleted", {"id": element_id})
+    store.board_elements.delete(element_id)
+    (emit_dm if el.get("hidden") else emit_all)("board:element:deleted", {"id": element_id})
     return jsonify(ok=True)
 
 
@@ -156,8 +229,18 @@ def erase(stroke_id: str):
 
 
 @bp.delete("/board/strokes")
-@dm_required
+@login_required
 def clear_strokes():
-    get_store().strokes.delete_where(lambda s: True)
+    """``?mine=1`` clears your own drawings (anyone); without it the DM clears everyone's."""
+    store = get_store()
+    if request.args.get("mine"):
+        mine = store.strokes.find(user_id=g.user["id"])
+        for s in mine:
+            store.strokes.delete(s["id"])
+        emit_all("board:strokes:deleted", {"ids": [s["id"] for s in mine]})
+        return jsonify(ok=True, deleted=len(mine))
+    if not g.user.get("is_dm"):
+        abort(403, "only the DM can clear everyone's drawings")
+    store.strokes.delete_where(lambda s: True)
     emit_all("board:strokes:cleared", {})
     return jsonify(ok=True)

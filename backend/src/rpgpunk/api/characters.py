@@ -18,7 +18,7 @@ MAX_CHANGES_PER_EDIT = 2000
 
 def _on_board(store, character: dict) -> bool:
     rid = character.get("resource_id")
-    return bool(rid) and bool(store.board_elements.find(resource_id=rid))
+    return bool(rid) and any(not e.get("hidden") for e in store.board_elements.find(resource_id=rid))
 
 
 def can_view(store, user: dict, character: dict) -> bool:
