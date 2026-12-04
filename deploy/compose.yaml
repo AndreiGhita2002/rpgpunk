@@ -1,0 +1,50 @@
+# Production stack for the Mac mini (OrbStack). Normally driven by deploy.sh; by hand:
+#   docker compose -f deploy/compose.yaml --env-file ~/rpgpunk/.env up -d
+# Settings live in ~/rpgpunk/.env (see deploy/env.example).
+name: rpgpunk
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  app:
+    <<: *hardening
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: rpgpunk:${RPGPUNK_TAG:-latest}
+    environment:
+      RPGPUNK_BEHIND_PROXY: "1"
+      RPGPUNK_SECURE_COOKIES: ${RPGPUNK_SECURE_COOKIES:-1}
+      RPGPUNK_PUBLIC_URL: ${RPGPUNK_PUBLIC_URL:-}
+    volumes:
+      # the only writable place: db.json, uploads/, secret_key
+      - ${RPGPUNK_HOME:?set RPGPUNK_HOME in .env}/data:/data
+    tmpfs:
+      - /tmp
+    # localhost only: for Tailscale Funnel / Caddy on the host, or a quick local check. Never 0.0.0.0.
+    ports:
+      - "127.0.0.1:${RPGPUNK_LOCAL_PORT:-8080}:8000"
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 256
+
+  # Cloudflare Tunnel: outbound-only connection, no router ports. Enabled with COMPOSE_PROFILES=cloudflare.
+  cloudflared:
+    <<: *hardening
+    profiles: [cloudflare]
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      app:
+        condition: service_healthy
+    mem_limit: 256m
+    pids_limit: 128

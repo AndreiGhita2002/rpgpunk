@@ -11,6 +11,7 @@ from flask import Flask, current_app, jsonify, send_from_directory
 from werkzeug.exceptions import HTTPException
 
 from .realtime import socketio
+from .security import env_flag, init_security
 from .store import Store
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -46,7 +47,11 @@ def create_app(config: dict | None = None) -> Flask:
         MAX_CONTENT_LENGTH=64 * 1024 * 1024,
         PERMANENT_SESSION_LIFETIME=timedelta(days=90),
         SESSION_COOKIE_SAMESITE="Lax",
-        FRONTEND_DIST=str(REPO_ROOT / "frontend" / "dist"),
+        SESSION_COOKIE_SECURE=env_flag(os.environ.get("RPGPUNK_SECURE_COOKIES")),
+        BEHIND_PROXY=env_flag(os.environ.get("RPGPUNK_BEHIND_PROXY")),
+        # None = Socket.IO only accepts same-origin connections
+        CORS_ORIGINS=os.environ.get("RPGPUNK_PUBLIC_URL", "").rstrip("/") or None,
+        FRONTEND_DIST=os.environ.get("RPGPUNK_FRONTEND_DIST") or str(REPO_ROOT / "frontend" / "dist"),
     )
     app.config.update(config)
 
@@ -82,5 +87,6 @@ def create_app(config: dict | None = None) -> Flask:
             return send_from_directory(dist, path)
         return send_from_directory(dist, "index.html")
 
-    socketio.init_app(app, async_mode="threading", cors_allowed_origins=config.get("CORS_ORIGINS"))
+    socketio.init_app(app, async_mode="threading", cors_allowed_origins=app.config["CORS_ORIGINS"])
+    init_security(app)
     return app

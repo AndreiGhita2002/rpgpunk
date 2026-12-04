@@ -13,6 +13,7 @@ make frontend      # UI on http://localhost:5173
 ```
 
 Production-ish: `make serve` builds the frontend and serves everything from Flask on :5050.
+Deploying on the Mac mini (Docker + auto-update from `main`): [DEPLOY.md](DEPLOY.md).
 Data lives in `data/` (override with `RPGPUNK_DATA_DIR`): `db.json`, `uploads/`, `secret_key`.
 
 Other CLI commands: `uv run rpgpunk users`, `uv run rpgpunk reissue <name-or-id>`.
