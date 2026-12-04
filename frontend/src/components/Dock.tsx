@@ -5,8 +5,8 @@ import { RESOURCE_MIME, type Tool } from './Board'
 
 interface Props {
   me: Me
-  tool: Tool
-  setTool: (t: Tool) => void
+  tool: Tool | null
+  setTool: (t: Tool | null) => void
   drawColor: string
   setDrawColor: (c: string) => void
   drawWidth: number
@@ -51,7 +51,7 @@ export default function Dock(p: Props) {
     <div className="dock">
       <div className="dock-tools">
         {tools.map((t) => (
-          <button key={t} className={`tool tool-${t} ${p.tool === t ? 'active' : ''}`} onClick={() => p.setTool(t)}>
+          <button key={t} className={`tool tool-${t} ${p.tool === t ? 'active' : ''}`} onClick={() => p.setTool(p.tool === t ? null : t)}>
             {t === 'delete' && !me.is_dm ? 'erase' : t}
           </button>
         ))}

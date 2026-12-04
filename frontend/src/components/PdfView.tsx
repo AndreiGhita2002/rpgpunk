@@ -19,8 +19,9 @@ function loadDoc(url: string) {
 }
 
 /**
- * Shows one page of a PDF, scaled to fit the box. ``page`` is 1-based; ``onPageChange`` is only
- * given to viewers who may flip pages (the DM), everyone else just follows ``page``.
+ * Shows one page of a PDF, scaled to fit the box. Anyone can flip pages locally. ``page`` (1-based)
+ * is the shared page: when it changes (the DM flipped), every viewer jumps to it. ``onPageChange``
+ * is only given to the DM, whose flips update the shared page.
  */
 export default function PdfView({ url, page, width, height, onPageChange }: {
   url: string
@@ -33,8 +34,10 @@ export default function PdfView({ url, page, width, height, onPageChange }: {
   const boxRef = useRef<HTMLDivElement>(null)
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
   const [error, setError] = useState('')
+  const [localPage, setLocalPage] = useState(page)
+  useEffect(() => setLocalPage(page), [page]) // follow the DM
   const numPages = doc?.numPages ?? 0
-  const current = numPages ? Math.min(Math.max(1, page), numPages) : page
+  const current = numPages ? Math.min(Math.max(1, localPage), numPages) : localPage
 
   useEffect(() => {
     let alive = true
@@ -76,7 +79,11 @@ export default function PdfView({ url, page, width, height, onPageChange }: {
     }
   }, [doc, current, width, height])
 
-  const go = (n: number) => onPageChange?.(Math.min(Math.max(1, n), numPages))
+  const go = (n: number) => {
+    const next = Math.min(Math.max(1, n), numPages)
+    setLocalPage(next)
+    onPageChange?.(next)
+  }
 
   return (
     <div className="pdf-view">
@@ -85,10 +92,10 @@ export default function PdfView({ url, page, width, height, onPageChange }: {
         <canvas ref={canvasRef} />
       </div>
       {numPages > 0 && (
-        <div className="pdf-controls" onPointerDown={(e) => onPageChange && e.stopPropagation()}>
-          {onPageChange && <button onClick={() => go(current - 1)} disabled={current <= 1}>◀</button>}
+        <div className="pdf-controls" onPointerDown={(e) => e.stopPropagation()}>
+          <button onClick={() => go(current - 1)} disabled={current <= 1}>◀</button>
           <span className="pdf-page-number">{current} / {numPages}</span>
-          {onPageChange && <button onClick={() => go(current + 1)} disabled={current >= numPages}>▶</button>}
+          <button onClick={() => go(current + 1)} disabled={current >= numPages}>▶</button>
         </div>
       )}
     </div>

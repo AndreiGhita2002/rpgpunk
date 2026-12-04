@@ -14,7 +14,8 @@ interface Props {
   me: Me
   elements: BoardElement[]
   strokes: Stroke[]
-  tool: Tool
+  /** null = no tool: the board is just for looking at */
+  tool: Tool | null
   drawColor: string
   drawWidth: number
   /** bumps when any character changes, so sheet cards refetch */
@@ -161,10 +162,13 @@ export default function Board({ me, elements, strokes, tool, drawColor, drawWidt
     if (tool === 'delete' && (isDm || s.user_id === me.id)) api.deleteStroke(s.id)
   }
 
+  // Element chrome (border, name bar, handles) only while the DM has a tool that acts on elements.
+  const editing = isDm && (tool === 'grab' || tool === 'resize' || tool === 'rotate' || tool === 'delete')
+
   const path = (pts: [number, number][]) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join(' ')
 
   return (
-    <div className={`board board-tool-${tool}`}>
+    <div className={`board board-tool-${tool ?? 'none'} ${editing ? 'board-editing' : ''}`}>
       <div
         ref={worldRef}
         className="board-world"
@@ -182,7 +186,7 @@ export default function Board({ me, elements, strokes, tool, drawColor, drawWidt
             onPointerMove={onElementMove}
             onPointerUp={onElementUp}
           >
-            {isDm && (
+            {editing && (
               <div className="element-controls" onPointerDown={(e) => e.stopPropagation()}>
                 <span className="element-name">{el.resource?.name}</span>
                 <button onClick={() => api.updateElement(el.id, { z: 'top' })} title="bring to front">▲</button>

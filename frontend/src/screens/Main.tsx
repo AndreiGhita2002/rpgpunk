@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useSocket } from '../socket'
 import type { BoardElement, CharacterSummary, LogMessage, Me, Resource, Rules, Stroke, User } from '../types'
@@ -28,7 +28,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   // per-character change counter; components refetch a sheet when its number bumps
   const [charVersion, setCharVersion] = useState<Record<string, number>>({})
 
-  const [tool, setTool] = useState<Tool>(me.is_dm ? 'grab' : 'draw')
+  const [tool, setTool] = useState<Tool | null>(null)
   const [drawColor, setDrawColor] = useState(me.color)
   const [drawWidth, setDrawWidth] = useState(3)
   const [sheetOpen, setSheetOpen] = useState(true)
@@ -102,7 +102,17 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   )
 
   // Tools can't stay on a DM-only tool if DM rights are removed mid-session.
-  const effectiveTool: Tool = me.is_dm || tool === 'draw' || tool === 'delete' ? tool : 'draw'
+  const effectiveTool: Tool | null = me.is_dm || tool === 'draw' || tool === 'delete' ? tool : null
+
+  // Esc puts the tool down (unless you're typing somewhere).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof Element && e.target.closest('input, textarea, select')
+      if (e.key === 'Escape' && !typing) setTool(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   const openSheet = (id: string) => {
     setSheetId(id)

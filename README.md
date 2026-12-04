@@ -51,7 +51,7 @@ Tests: `make test`. The PDF import test needs `RTG-CPR-CharacterSheet-Fillable.p
 | main layout | `.screen-main > .topbar, .main-area, .dock` |
 | left drawer (sheet) | `.drawer-left.sheet-drawer` → `.character-sheet`, `.sheet-page-{core,lifepath,cyberware,history}` |
 | right drawer (log) | `.drawer-right.log-drawer` → `.log-entry.log-{chat,roll}`, `.log-hidden`, `.roll-crit.crit-{success,failure}` |
-| board | `.board.board-tool-{draw,grab,resize,rotate,delete}` → `.board-world`, `.board-element-{image,gif,pdf,sheet,…}`, `.resize-handle-{nw,ne,sw,se}`, `.element-controls`, `.board-strokes` |
+| board | `.board.board-tool-{none,draw,grab,resize,rotate,delete}` (+ `.board-editing` while the DM has an element tool) → `.board-world`, `.board-element-{image,gif,pdf,sheet,…}`, `.resize-handle-{nw,ne,sw,se}`, `.element-controls`, `.board-strokes` |
 | dock | `.dock` → `.dock-tools .tool.active`, `.dock-tray .tray-item-{type}` |
 | sheet inputs | `.field.field-{text,number,textarea,checkbox}`, `.field-readonly`, `.derived`, `.skill-basic` |
 | onboarding | `.screen-login`, `.screen-profile`, `.screen-create` |

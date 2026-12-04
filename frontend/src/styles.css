@@ -38,7 +38,9 @@ body { font-family: monospace; font-size: 13px; }
 /* --- board */
 .board { flex: 1; overflow: auto; position: relative; }
 .board-world { position: relative; background-image: radial-gradient(#8884 1px, transparent 1px); background-size: 40px 40px; }
-.board-element { position: absolute; overflow: hidden; border: 1px solid #888; background: #fff; user-select: none; }
+/* elements render bare (just the image/page); the frame only shows while the DM edits the board */
+.board-element { position: absolute; overflow: hidden; user-select: none; }
+.board-editing .board-element { outline: 1px solid #888; }
 .board-element > img, .board-element > iframe, .board-element > video { width: 100%; height: 100%; object-fit: contain; border: 0; display: block; }
 .board-strokes { position: absolute; left: 0; top: 0; z-index: 100000; }
 .board-tool-grab .board-element { cursor: move; }
@@ -61,7 +63,7 @@ body { font-family: monospace; font-size: 13px; }
 .board-tool-rotate .board-element > :is(iframe, video, audio) { pointer-events: none; }
 .board-tool-rotate .board-element { cursor: alias; }
 .element-controls { position: absolute; top: 0; right: 14px; z-index: 1; display: flex; gap: 2px; background: #fffc; }
-.sheet-card { padding: 4px; height: 100%; overflow: auto; }
+.sheet-card { background: #fff; padding: 4px; height: 100%; overflow: auto; }
 .sheet-card-portrait { max-width: 64px; float: right; }
 .sheet-card-stats { display: flex; flex-wrap: wrap; gap: 6px; }
 
