@@ -3,7 +3,7 @@ import { api } from '../api'
 import { SegBar } from '../theme/primitives'
 // pdf.js is big; only load it once a PDF is actually on the board
 const PdfView = lazy(() => import('./PdfView'))
-import type { BoardElement, Me, Sheet, Stroke, User } from '../types'
+import type { BoardElement, CharacterSummary, Me, Sheet, Stroke, User } from '../types'
 
 export type Tool = 'draw' | 'grab' | 'resize' | 'rotate' | 'delete'
 
@@ -26,6 +26,7 @@ export interface BoardPreview { id: string; x?: number; y?: number; w?: number; 
 interface Props {
   me: Me
   users: User[]
+  characters: CharacterSummary[]
   elements: BoardElement[]
   strokes: Stroke[]
   /** null = no tool: the board is just for looking at (and panning) */
@@ -117,7 +118,7 @@ const INTERACTIVE = 'button, input, select, textarea, a, video, audio, iframe, .
  * deletes elements; everyone draws.
  */
 export default function Board(props: Props) {
-  const { me, users, elements, strokes, tool, setTool, selectedId, setSelectedId, drawColor, drawWidth, characterVersion, setElements, onOpenSheet, emitPreview } = props
+  const { me, users, characters, elements, strokes, tool, setTool, selectedId, setSelectedId, drawColor, drawWidth, characterVersion, setElements, onOpenSheet, emitPreview } = props
   const viewportRef = useRef<HTMLDivElement>(null)
   const [view, setViewState] = useState<View>(loadView)
   const viewRef = useRef(view)
@@ -460,7 +461,7 @@ export default function Board(props: Props) {
         </svg>
       </div>
 
-      {selected && <SelectionToolbar el={selected} view={view} onOpenSheet={onOpenSheet} />}
+      {selected && <SelectionToolbar el={selected} view={view} users={users} characters={characters} onOpenSheet={onOpenSheet} />}
 
       <div className="board-zoom" onPointerDown={(e) => e.stopPropagation()}>
         <button aria-label="Zoom out" onClick={() => zoomCentre(view.zoom / 1.25)}>−</button>
@@ -475,7 +476,13 @@ export default function Board(props: Props) {
 }
 
 /** Floating toolbar above the selected element (DMView artboard). Lives in screen space. */
-function SelectionToolbar({ el, view, onOpenSheet }: { el: BoardElement; view: View; onOpenSheet: (id: string) => void }) {
+function SelectionToolbar({ el, view, users, characters, onOpenSheet }: {
+  el: BoardElement
+  view: View
+  users: User[]
+  characters: CharacterSummary[]
+  onOpenSheet: (id: string) => void
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const b = bounds(el)
   const left = view.x + b.minX * view.zoom
@@ -488,7 +495,14 @@ function SelectionToolbar({ el, view, onOpenSheet }: { el: BoardElement; view: V
     const maxLeft = (vp?.clientWidth ?? 0) - w - 4
     setPos({ left: clamp(left, 4, Math.max(4, maxLeft)), top: top < 4 ? view.y + b.maxY * view.zoom + 14 : top })
   }, [left, top, view.y, view.zoom, b.maxY])
-  const sheetId = el.resource?.type === 'sheet' ? el.resource.character_id : undefined
+  // A PC token shows its player's current sheet; picking another one here makes that their character
+  // (the old sheet stays, under PCS in the dock).
+  const player = el.token?.kind === 'pc' ? users.find((u) => u.id === el.token!.user_id) : undefined
+  const sheetId = el.resource?.type === 'sheet' ? el.resource.character_id : player?.character_id ?? undefined
+  const pcSheets = player
+    ? characters.filter((c) => c.kind === 'pc' && (!c.draft || c.owner_id === player.id))
+    : []
+  const ownerName = (c: CharacterSummary) => (c.owner_id && c.owner_id !== player?.id ? users.find((u) => u.id === c.owner_id)?.name : undefined)
   const z = (dir: 'up' | 'down', end: 'top' | 'bottom') => (e: React.MouseEvent) => api.updateElement(el.id, { z: e.shiftKey ? end : dir })
   return (
     <div ref={ref} className="board-toolbar" style={pos} role="toolbar" aria-label="Selected element" onPointerDown={(e) => e.stopPropagation()}>
@@ -497,6 +511,18 @@ function SelectionToolbar({ el, view, onOpenSheet }: { el: BoardElement; view: V
       <button aria-label={el.hidden ? 'Show to players' : 'Hide from players'} aria-pressed={el.hidden}
         title={el.hidden ? 'Show to players (H)' : 'Hide from players (H)'} className={el.hidden ? 'on' : ''}
         onClick={() => api.updateElement(el.id, { hidden: !el.hidden })}>{el.hidden ? '◉' : '◌'}</button>
+      {player && (
+        <select className="toolbar-sheet" aria-label={`${player.name}'s sheet`} title={`${player.name}'s sheet: pick one to make it their character`}
+          value={player.character_id ?? ''}
+          onChange={(e) => e.target.value && api.editUser(player.id, { character_id: e.target.value })}>
+          {!player.character_id && <option value="">— no sheet —</option>}
+          {pcSheets.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.handle || '(unnamed)'}{c.draft ? ' [draft]' : ''}{ownerName(c) ? ` (${ownerName(c)}'s)` : ''}
+            </option>
+          ))}
+        </select>
+      )}
       {sheetId && <button aria-label="Open sheet" title="Open sheet" onClick={() => onOpenSheet(sheetId)}>✎</button>}
       {!!el.rotation && <button aria-label="Reset rotation" title="Reset rotation" onClick={() => api.updateElement(el.id, { rotation: 0 })}>⟲</button>}
       <button className="danger" aria-label="Delete from board" title="Delete from board (X)" onClick={() => api.deleteElement(el.id)}>⌫</button>

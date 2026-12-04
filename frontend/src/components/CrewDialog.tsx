@@ -92,7 +92,9 @@ export default function CrewDialog({ me, users, characters, onClose }: {
                       <label>sheet{' '}
                         <select value={u.character_id ?? ''} onChange={(e) => run(() => api.editUser(u.id, { character_id: e.target.value || null }))}>
                           <option value="">—</option>
-                          {characters.map((c) => <option key={c.id} value={c.id}>{c.kind === 'npc' ? '[NPC] ' : ''}{c.handle || '(unnamed)'}</option>)}
+                          {characters.filter((c) => !c.draft || c.owner_id === u.id).map((c) => (
+                            <option key={c.id} value={c.id}>{c.kind === 'npc' ? '[NPC] ' : ''}{c.handle || '(unnamed)'}{c.draft ? ' [draft]' : ''}</option>
+                          ))}
                         </select>
                       </label>
                     )}

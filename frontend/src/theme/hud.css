@@ -399,6 +399,10 @@ button.skill-row:disabled { opacity: 1; cursor: default; }
 .board-toolbar button:last-child { border-right: none; }
 .board-toolbar button.on { background: color-mix(in srgb, var(--yellow) 20%, transparent); }
 .board-toolbar button.danger { color: var(--magenta); }
+.board-toolbar .toolbar-sheet {
+  height: 34px; max-width: 200px; border: none; border-right: 1px solid color-mix(in srgb, var(--yellow) 33%, transparent);
+  background: var(--bg); color: var(--yellow); font: inherit; font-size: 12px; padding: 0 6px;
+}
 
 .board-zoom { background: color-mix(in srgb, var(--bg) 90%, transparent); border: 1px solid var(--line); }
 .board-zoom button { border: none; min-height: 30px; padding: 0 10px; color: var(--muted); font-size: 14px; }

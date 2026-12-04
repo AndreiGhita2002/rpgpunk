@@ -87,6 +87,8 @@ export interface CharacterSummary {
   owner_id: string | null
   resource_id: string
   image: string | null
+  /** a player's character still in creation (only its owner and the DM see it) */
+  draft?: boolean
 }
 
 export type ResourceType = 'image' | 'gif' | 'pdf' | 'video' | 'audio' | 'text' | 'sheet'

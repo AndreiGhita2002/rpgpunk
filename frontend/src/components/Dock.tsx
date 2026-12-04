@@ -177,12 +177,14 @@ function DmDock(p: Props) {
             const ch = r.type === 'sheet' ? p.characters.find((c) => c.id === r.character_id) : undefined
             const owner = ch && p.users.find((u) => u.id === ch.owner_id)
             const [kind, color] = r.map ? ['MAP', 'var(--cyan)'] : r.type === 'sheet'
-              ? ch?.kind === 'pc' ? ['PC', owner?.color ?? 'var(--pink)'] : ['NPC', 'var(--magenta)']
+              ? ch?.kind === 'pc' ? [ch.draft ? 'PC · DRAFT' : 'PC', owner?.color ?? 'var(--pink)'] : ['NPC', 'var(--magenta)']
               : KIND[r.type] ?? [r.type.toUpperCase(), 'var(--muted)']
             return (
               <Thumb key={r.id} kind={kind} color={color} name={r.name} image={r.type === 'image' || r.type === 'gif' ? r.url : undefined}
-                title={`${r.name}: drag onto the board${r.type === 'sheet' ? ', double-click to open' : ''}`}
-                onDragStart={(e) => e.dataTransfer.setData(RESOURCE_MIME, r.id)}
+                title={ch?.draft
+                  ? `${r.name}: still being created by ${owner?.name ?? 'its player'} — double-click to open; it can go on the board once they're done`
+                  : `${r.name}: drag onto the board${r.type === 'sheet' ? ', double-click to open' : ''}`}
+                onDragStart={(e) => (ch?.draft ? e.preventDefault() : e.dataTransfer.setData(RESOURCE_MIME, r.id))}
                 onOpen={r.type === 'sheet' ? () => p.onOpenSheet(r.character_id!) : undefined}>
                 {r.type === 'sheet' ? (
                   <button aria-label={`Open ${r.name}`} title="open sheet" onClick={() => p.onOpenSheet(r.character_id!)}>✎</button>

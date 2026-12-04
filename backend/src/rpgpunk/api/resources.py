@@ -50,7 +50,8 @@ def _upload_dir() -> Path:
 @bp.get("/resources")
 @dm_required
 def list_resources():
-    rs = [r for r in get_store().resources.all() if r.get("tray")]
+    # Sheets are always listed (older drafts were stored with tray: false).
+    rs = [r for r in get_store().resources.all() if r.get("tray") or r.get("type") == "sheet"]
     rs.sort(key=lambda r: r.get("created_at", 0))
     return jsonify([resource_out(r) for r in rs])
 

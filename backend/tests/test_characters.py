@@ -84,15 +84,16 @@ def test_player_character_is_a_draft_until_finished(player, dm, make_player, sio
     cid = player.post("/api/characters").json["id"]
     rid = player.get(f"/api/characters/{cid}").json["resource_id"]
 
-    # nobody else can see it while it's being created
-    assert all(c["id"] != cid for c in dm.get("/api/characters").json)
-    assert all(r.get("character_id") != cid for r in dm.get("/api/resources").json)
+    # other players can't see it while it's being created; the DM sees it marked as a draft
+    assert all(c["id"] != cid for c in other.get("/api/characters").json)
+    assert [c["draft"] for c in dm.get("/api/characters").json if c["id"] == cid] == [True]
+    assert any(r.get("character_id") == cid for r in dm.get("/api/resources").json)
     assert dm.post("/api/board/elements", json={"resource_id": rid, "x": 0, "y": 0}).status_code == 409
     assert any(c["id"] == cid for c in player.get("/api/characters").json)  # the owner can
 
     # no handle -> can't finish, still hidden
     assert player.post("/api/me/finish-character").status_code == 400
-    assert all(c["id"] != cid for c in dm.get("/api/characters").json)
+    assert all(c["id"] != cid for c in other.get("/api/characters").json)
     # can't publish it by editing the flag directly
     assert player.patch(f"/api/characters/{cid}", json={"path": "draft", "value": False}).status_code == 400
 

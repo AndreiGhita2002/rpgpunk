@@ -31,7 +31,8 @@ def is_draft(c: dict) -> bool:
 
 
 def listed_for(user: dict, c: dict) -> bool:
-    return not is_draft(c) or c.get("owner_id") == user["id"]
+    """The DM sees every sheet, drafts included; players see others' only once they're done."""
+    return bool(user.get("is_dm")) or not is_draft(c) or c.get("owner_id") == user["id"]
 
 
 def can_edit(user: dict, character: dict) -> bool:
@@ -59,6 +60,7 @@ def summary(c: dict) -> dict:
         "owner_id": c.get("owner_id"),
         "resource_id": c.get("resource_id"),
         "image": c.get("image"),
+        "draft": is_draft(c),
     }
 
 
@@ -90,12 +92,14 @@ def create_character(store, *, kind: str, owner_id: str | None, created_by: str,
             "character_id": c["id"],
             "created_by": created_by,
             "created_at": time.time(),
-            "tray": not draft,  # drafts only reach the DM's tray once published
+            "tray": True,  # every sheet is listed for the DM (drafts marked, not placeable)
         }
     )
     c = store.characters.update(c["id"], {"resource_id": res["id"]})
-    if not draft:
-        emit_dm("resources:changed", {})
+    emit_dm("resources:changed", {})
+    if draft:
+        emit_dm("character:created", summary(c))
+    else:
         emit_all("character:created", summary(c))
     return c
 
@@ -133,6 +137,7 @@ def _save_and_broadcast(store, c: dict) -> dict:
     event = {"id": c["id"], "summary": summary(c)}
     if is_draft(c):
         emit_user(c["owner_id"], "character:updated", event)
+        emit_dm("character:updated", event)
     else:
         emit_all("character:updated", event)
         if c.get("kind") == "pc":
@@ -189,6 +194,10 @@ def new_character():
         _sync_resource_name(store, c)
         if not is_draft(c):
             emit_all("character:updated", {"id": c["id"], "summary": summary(c)})
+    if owner_id and not is_draft(c):
+        from .board import emit_pc_tokens
+
+        emit_pc_tokens(store, owner_id)  # their token now shows the new sheet
     return jsonify(_out(c)), 201
 
 

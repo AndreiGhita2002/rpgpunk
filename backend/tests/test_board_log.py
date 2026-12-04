@@ -200,6 +200,39 @@ def test_pc_token_is_automatic_and_player_movable(app, dm, player, make_player, 
     assert len([e for e in dm.get("/api/board").json["elements"] if e.get("token", {}).get("kind") == "pc"]) == 1
 
 
+def test_assigning_a_sheet_keeps_the_old_one(app, dm, player, make_player, store):
+    from rpgpunk.realtime import socketio
+
+    pid = store.users.find_one(name="V")["id"]
+    player.post("/api/characters", json={"handle": "Nyx"})
+    # drafts are listed for the DM (marked) and in the tray, but can't be placed yet
+    (draft,) = dm.get("/api/characters").json
+    assert draft["draft"] is True
+    assert draft["resource_id"] in [r["id"] for r in dm.get("/api/resources").json]
+    assert dm.post("/api/board/elements", json={"resource_id": draft["resource_id"], "x": 0, "y": 0}).status_code == 409
+    other = make_player("Rook", "#87d7ff")
+    assert other.get("/api/characters").json == []  # still private from other players
+    rook_id = store.users.find_one(name="Rook")["id"]
+    assert dm.patch(f"/api/users/{rook_id}", json={"character_id": draft["id"]}).status_code == 409
+
+    player.post("/api/me/finish-character", json={})
+    old = draft["id"]
+    new = dm.post("/api/characters", json={"owner_id": pid, "handle": "Ghost"}).json
+    dm_sio = socketio.test_client(app, flask_test_client=dm)
+    dm_sio.get_received()
+    assert dm.patch(f"/api/users/{pid}", json={"character_id": old}).status_code == 200
+    got = [e["args"][0] for e in dm_sio.get_received() if e["name"] == "board:element"]
+    assert got and got[-1]["token"]["handle"] == "Nyx"
+    dm.patch(f"/api/users/{pid}", json={"character_id": new["id"]})
+    (tok,) = [e for e in dm.get("/api/board").json["elements"] if e.get("token")]
+    assert tok["token"]["handle"] == "Ghost"
+    # both sheets are still there and still in the tray
+    ids = {c["id"] for c in dm.get("/api/characters").json}
+    assert {old, new["id"]} <= ids
+    tray = {r["character_id"] for r in dm.get("/api/resources").json if r["type"] == "sheet"}
+    assert {old, new["id"]} <= tray
+
+
 def test_clear_mine(dm, player, make_player):
     other = make_player("Rook", "#87d7ff")
     mine = player.post("/api/board/strokes", json={"points": [[0, 0], [1, 1]]}).json

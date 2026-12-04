@@ -21,7 +21,7 @@ from ..auth import (
 )
 from ..realtime import emit_all, kick_user, online_user_ids
 from . import body
-from .board import ensure_pc_token
+from .board import emit_pc_tokens, ensure_pc_token
 
 bp = Blueprint("users", __name__)
 
@@ -190,8 +190,11 @@ def edit_user(user_id: str):
         fields["is_dm"] = bool(data["is_dm"])
     if "character_id" in data:
         cid = data["character_id"]
-        if cid is not None and not store.characters.get(cid):
+        c = store.characters.get(cid) if cid is not None else None
+        if cid is not None and not c:
             abort(400, "no such character")
+        if c and c.get("draft") and c.get("owner_id") != user_id:
+            abort(409, "that character is still being created")
         fields["character_id"] = cid
         if cid:
             store.characters.update(cid, {"owner_id": user_id, "kind": "pc"})
@@ -200,6 +203,8 @@ def edit_user(user_id: str):
     emit_all("users:changed", public_user(user))
     if fields.get("character_id"):
         ensure_pc_token(store, user)
+    if "character_id" in fields:
+        emit_pc_tokens(store, user_id)  # the token shows the new sheet's handle / portrait
     return jsonify(public_user(user))
 
 

@@ -159,6 +159,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
           <Board
             me={me}
             users={users}
+            characters={characters}
             elements={elements}
             strokes={strokes}
             tool={effectiveTool}
