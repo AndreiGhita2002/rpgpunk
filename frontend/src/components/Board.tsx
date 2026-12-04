@@ -12,7 +12,7 @@ export type Tool = 'draw' | 'grab' | 'resize' | 'rotate' | 'delete'
 /** The world is WORLD x WORLD px; element coordinates are world coordinates. */
 export const WORLD = 8000
 export const RESOURCE_MIME = 'application/x-rpgpunk-resource'
-/** JSON ``{kind: 'pc' | 'enemy', user_id?}`` */
+/** JSON ``{kind: 'pc' | 'enemy' | 'sheet', user_id?, character_id?}`` */
 export const TOKEN_MIME = 'application/x-rpgpunk-token'
 
 const MIN_ZOOM = 0.25
@@ -337,7 +337,16 @@ export default function Board(props: Props) {
     if (kind === 'move') setDraggingId(el.id)
   }
   // Players: only their own character's token, and only moving it.
-  const ownsToken = (el: BoardElement) => !isDm && el.token?.kind === 'pc' && el.token.user_id === me.id
+  const ownsToken = (el: BoardElement) => !isDm && !!el.token && (
+    el.token.kind === 'pc' ? el.token.user_id === me.id : el.token.kind === 'sheet' && el.token.sheet_kind === 'pc' && el.token.owner_id === me.id
+  )
+  /** pc / sheet tokens: the sheet they show, the player it belongs to, and its colour */
+  const tokenSheetId = (el: BoardElement) => el.token?.kind === 'sheet' ? el.token.character_id
+    : el.token?.kind === 'pc' ? users.find((u) => u.id === el.token!.user_id)?.character_id ?? undefined : undefined
+  const tokenPlayerId = (el: BoardElement) => el.token?.kind === 'pc' ? el.token.user_id
+    : el.token?.sheet_kind === 'pc' ? el.token.owner_id ?? undefined : undefined
+  const tokenColorOf = (el: BoardElement) => el.token?.kind === 'enemy' || (el.token?.kind === 'sheet' && el.token.sheet_kind !== 'pc')
+    ? 'var(--magenta)' : userColor(tokenPlayerId(el))
   const onElementDown = (e: React.PointerEvent, el: BoardElement) => {
     if (e.button !== 0 || spaceHeld) return
     if (!isDm) {
@@ -526,12 +535,15 @@ export default function Board(props: Props) {
                 left: el.x + off, top: el.y + off, width: el.w, height: el.h,
                 zIndex: dragging && el.token ? 99998 : el.z,
                 transform: el.rotation && !grid ? `rotate(${el.rotation}deg)` : undefined,
-                '--glow': el.token?.kind === 'pc' ? userColor(el.token.user_id) : 'var(--magenta)',
+                '--glow': tokenColorOf(el),
               } as React.CSSProperties}
               onPointerDown={(e) => onElementDown(e, el)}
               onPointerMove={onElementMove}
               onPointerUp={onElementUp}
-              onDoubleClick={() => el.resource?.type === 'sheet' && onOpenSheet(el.resource.character_id!)}
+              onDoubleClick={() => {
+                if (el.resource?.type === 'sheet') onOpenSheet(el.resource.character_id!)
+                else if (tokenSheetId(el) && (isDm || ownsToken(el))) onOpenSheet(tokenSheetId(el)!)
+              }}
             >
               {grid && (
                 <div className="gridmap-head">
@@ -543,8 +555,8 @@ export default function Board(props: Props) {
                 <ElementContent
                   el={el}
                   isDm={isDm}
-                  tokenColor={userColor(el.token?.user_id)}
-                  tokenName={users.find((u) => u.id === el.token?.user_id)?.name}
+                  tokenColor={tokenColorOf(el)}
+                  tokenName={users.find((u) => u.id === tokenPlayerId(el))?.name}
                   where={el.on_map ? `on map ${cellLabel(el.on_map.c, el.on_map.r)}` : 'free'}
                   version={characterVersion[el.resource?.character_id ?? ''] ?? 0}
                   onPageChange={isDm ? (page) => {
@@ -629,7 +641,8 @@ function SelectionToolbar({ el, view, users, characters, onOpenSheet, onEditMap 
   // A PC token shows its player's current sheet; picking another one here makes that their character
   // (the old sheet stays, under PCS in the dock).
   const player = el.token?.kind === 'pc' ? users.find((u) => u.id === el.token!.user_id) : undefined
-  const sheetId = el.resource?.type === 'sheet' ? el.resource.character_id : player?.character_id ?? undefined
+  const sheetId = el.resource?.type === 'sheet' ? el.resource.character_id
+    : el.token?.kind === 'sheet' ? el.token.character_id : player?.character_id ?? undefined
   const pcSheets = player
     ? characters.filter((c) => c.kind === 'pc' && (!c.draft || c.owner_id === player.id))
     : []
@@ -679,7 +692,7 @@ function ElementContent({ el, isDm, tokenColor, tokenName, where, version, onPag
 }) {
   if (el.token) {
     const t = el.token
-    if (t.kind === 'pc') {
+    if (t.kind === 'pc' || t.kind === 'sheet') {
       const label = t.handle && tokenName && t.handle !== tokenName ? `${t.handle} (${tokenName})` : t.handle || tokenName || ''
       // A one-cell square: portrait (or initial) over a health bar.
       const hp = t.hp

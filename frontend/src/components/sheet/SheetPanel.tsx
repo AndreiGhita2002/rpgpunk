@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../../api'
 import type { Rules, Sheet, SheetEdit, User } from '../../types'
 import { SegBar, timeHM } from '../../theme/primitives'
-import { RESOURCE_MIME } from '../Board'
+import { TOKEN_MIME } from '../Board'
 import { type Commit, Field, FlagContext, num, Stepper, usePending } from './fields'
 import { BioTab, CyberTab, type Ctx, GearTab, NotesTab, PortraitInput, type RollRequest, StatsTab } from './tabs'
 
@@ -168,10 +168,12 @@ export default function SheetPanel({ sheet, rules, users, isDm, onChange, onRoll
             {ed ? '✓ DONE' : '✎ EDIT'}
           </button>
         )}
-        {isDm && sheet.resource_id && (
-          <button className="sp-drag" draggable aria-label="Drag sheet onto board" title="Drag onto board"
+        {isDm && !sheet.draft && (
+          // Drops a map token for this sheet (portrait + health bar); the dock still places the full sheet card.
+          <button className="sp-drag" draggable aria-label="Drag a token of this character onto the board"
+            title="Drag onto the board as a token"
             onDragStart={(e) => {
-              e.dataTransfer.setData(RESOURCE_MIME, sheet.resource_id)
+              e.dataTransfer.setData(TOKEN_MIME, JSON.stringify({ kind: 'sheet', character_id: sheet.id }))
               e.dataTransfer.effectAllowed = 'copy'
             }}>⇲</button>
         )}

@@ -123,7 +123,8 @@ def test_hidden_sheet_stays_private(dm, player, make_player):
 def test_tokens_and_stacking(dm, player, store):
     pid = store.users.find_one(name="V")["id"]
     a = dm.post("/api/board/elements", json={"token": {"kind": "pc", "user_id": pid}, "x": 1, "y": 2}).json
-    assert a["token"] == {"kind": "pc", "label": "", "user_id": pid, "handle": "", "portrait": None, "hp": None}
+    assert a["token"] == {"kind": "pc", "label": "", "user_id": pid, "handle": "", "portrait": None, "hp": None,
+                          "sheet_kind": None, "owner_id": None}
     assert a["w"] == 32 and a["resource"] is None  # one board grid cell
     b = dm.post("/api/board/elements", json={"token": {"kind": "enemy", "label": "ganger"}, "x": 0, "y": 0}).json
     c = dm.post("/api/board/elements", json={"token": {"kind": "enemy"}, "x": 0, "y": 0}).json
@@ -251,6 +252,51 @@ def test_assigning_a_sheet_keeps_the_old_one(app, dm, player, make_player, store
     toks = {e["token"]["user_id"]: e["token"]["handle"] for e in dm.get("/api/board").json["elements"] if e.get("token")}
     assert toks == {pid: "", rook_id: "Ghost"}
     assert {old, new["id"]} <= {c["id"] for c in dm.get("/api/characters").json}
+
+
+def test_any_sheet_can_be_a_token(app, dm, player, store):
+    from rpgpunk.realtime import socketio
+
+    npc = dm.post("/api/characters", json={"kind": "npc", "handle": "Ganger"}).json
+    dm.patch(f"/api/characters/{npc['id']}", json={"changes": [{"path": "stats.BODY", "value": 6}, {"path": "stats.WILL", "value": 4}]})
+    a = dm.post("/api/board/elements", json={"token": {"kind": "sheet", "character_id": npc["id"]}, "x": 0, "y": 0})
+    b = dm.post("/api/board/elements", json={"token": {"kind": "sheet", "character_id": npc["id"]}, "x": 64, "y": 0})
+    assert a.status_code == b.status_code == 201 and a.json["id"] != b.json["id"]  # one sheet, several tokens
+    t = a.json["token"]
+    assert t["kind"] == "sheet" and t["handle"] == "Ganger" and t["sheet_kind"] == "npc" and t["hp"]["max"] > 0
+    # players see the token, not an NPC's HP, and can't move it
+    (pt, _) = [e["token"] for e in player.get("/api/board").json["elements"]]
+    assert pt["handle"] == "Ganger" and pt["hp"] is None
+    assert player.patch(f"/api/board/elements/{a.json['id']}", json={"x": 5}).status_code == 403
+    assert dm.post("/api/board/elements", json={"token": {"kind": "sheet", "character_id": "nope"}}).status_code == 400
+
+    # damage reaches the DM's tokens live; players get the stripped version
+    p_sio = socketio.test_client(app, flask_test_client=player)
+    d_sio = socketio.test_client(app, flask_test_client=dm)
+    p_sio.get_received(), d_sio.get_received()
+    dm.patch(f"/api/characters/{npc['id']}", json={"path": "hp_current", "value": 7})
+    dm_got = [e["args"][0] for e in d_sio.get_received() if e["name"] == "board:element"]
+    pl_got = [e["args"][0] for e in p_sio.get_received() if e["name"] == "board:element"]
+    assert {e["token"]["hp"]["current"] for e in dm_got} == {7} and len(dm_got) == 2
+    assert [e["token"]["hp"] for e in pl_got] == [None, None]
+
+    # a player's current sheet makes their own (one) token; their other sheets make tokens they can move
+    pid = store.users.find_one(name="V")["id"]
+    player.post("/api/characters", json={"handle": "Nyx"})
+    player.post("/api/me/finish-character", json={})
+    cid = store.users.get(pid)["character_id"]
+    r = dm.post("/api/board/elements", json={"token": {"kind": "sheet", "character_id": cid}, "x": 200, "y": 200}).json
+    assert r["token"]["kind"] == "pc" and r["token"]["user_id"] == pid
+    assert len([e for e in dm.get("/api/board").json["elements"] if e["token"].get("user_id") == pid]) == 1
+    spare = dm.post("/api/characters", json={"kind": "npc", "handle": "Nyx (old)"}).json
+    store.characters.update(spare["id"], {"kind": "pc", "owner_id": pid})
+    s = dm.post("/api/board/elements", json={"token": {"kind": "sheet", "character_id": spare["id"]}, "x": 300, "y": 300}).json
+    assert s["token"]["kind"] == "sheet"
+    assert player.patch(f"/api/board/elements/{s['id']}", json={"x": 320, "y": 300}).status_code == 200
+
+    # deleting the sheet takes its tokens with it
+    dm.delete(f"/api/characters/{npc['id']}")
+    assert {a.json["id"], b.json["id"]} & {e["id"] for e in dm.get("/api/board").json["elements"]} == set()
 
 
 def test_clear_mine(dm, player, make_player):

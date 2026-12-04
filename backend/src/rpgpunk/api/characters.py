@@ -140,10 +140,9 @@ def _save_and_broadcast(store, c: dict) -> dict:
         emit_dm("character:updated", event)
     else:
         emit_all("character:updated", event)
-        if c.get("kind") == "pc":
-            from .board import emit_pc_tokens
+        from .board import emit_character_tokens
 
-            emit_pc_tokens(store, c.get("owner_id"))
+        emit_character_tokens(store, c)
     return _out(c)
 
 
@@ -372,6 +371,11 @@ def delete_character(character_id: str):
         for el in store.board_elements.find(resource_id=c["resource_id"]):
             store.board_elements.delete(el["id"])
             emit_all("board:element:deleted", {"id": el["id"]})
+    from .board import sheet_tokens_of
+
+    for el in sheet_tokens_of(store, character_id):
+        store.board_elements.delete(el["id"])
+        (emit_dm if el.get("hidden") else emit_all)("board:element:deleted", {"id": el["id"]})
     for u in store.users.find(character_id=character_id):
         store.users.update(u["id"], {"character_id": None})
         emit_all("users:changed", {"id": u["id"]})

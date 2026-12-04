@@ -60,6 +60,9 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   (or the DM assigns one), once — `pc_token_placed` on the user stops a deleted token coming back. The DM's
   dock has a PCS tab (every player's token, whether it's on the board, plus PC sheet cards); a player has one
   token, so placing theirs again moves it. Players can drag their own token (PATCH `x`/`y` only), nothing else.
+  Any sheet can become a token (`token: {kind: "sheet", character_id}`) from the ⇲ button on the sheet:
+  same square, magenta for NPCs, several per sheet allowed; players don't get NPC tokens' HP. A sheet
+  that is a player's current character makes their PC token instead.
   Selecting a PC token gives the DM a sheet picker: it sets the player's `character_id` (as CREW & TOKENS
   does), and the old sheet stays. A sheet is one player's character at a time: giving it to someone else
   (after a confirm) sends its previous player back to character creation. Sheets are only ever deleted from the sheet drawer's explicit delete; the

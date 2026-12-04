@@ -110,9 +110,15 @@ export interface Resource {
 }
 
 export interface BoardToken {
-  kind: 'pc' | 'enemy'
+  /** pc: a player's (current character's) token; sheet: a token of any sheet (NPCs too); enemy: a skull */
+  kind: 'pc' | 'enemy' | 'sheet'
   label: string
   user_id?: string
+  /** sheet tokens: which sheet */
+  character_id?: string
+  /** pc / sheet tokens: the shown character's kind and owner */
+  sheet_kind?: 'pc' | 'npc' | null
+  owner_id?: string | null
   /** pc tokens: the player's character (empty / null until it has them) */
   handle?: string
   portrait?: string | null

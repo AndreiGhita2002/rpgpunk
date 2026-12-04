@@ -32,7 +32,7 @@ MAX_STROKE_POINTS = 5000
 GEOMETRY = ("x", "y", "w", "h", "z", "rotation")
 
 
-TOKEN_KINDS = ("pc", "enemy")
+TOKEN_KINDS = ("pc", "enemy", "sheet")
 TOKEN_SIZE = 32.0  # one board grid cell
 CELL = 32
 SETTINGS_ID = "board"
@@ -92,21 +92,31 @@ def snap_token(store, user: dict, token: dict, x: float, y: float) -> dict:
     return {"x": x, "y": y, "on_map": None}
 
 
-def element_out(store, el: dict) -> dict:
+def token_character(store, token: dict) -> dict | None:
+    """The sheet a token shows: a player's current character (``pc``) or a given sheet (``sheet``)."""
+    if token.get("kind") == "pc":
+        u = store.users.get(token.get("user_id") or "")
+        c = store.characters.get((u or {}).get("character_id") or "")
+    elif token.get("kind") == "sheet":
+        c = store.characters.get(token.get("character_id") or "")
+    else:
+        return None
+    return None if not c or c.get("draft") else c
+
+
+def element_out(store, el: dict, for_dm: bool = True) -> dict:
+    """An element as sent to a viewer. Players don't get NPC tokens' HP."""
     out = dict(el)
     out.setdefault("hidden", False)
     r = store.resources.get(el["resource_id"]) if el.get("resource_id") else None
     out["resource"] = resource_out(r) if r else None
     token = el.get("token") or {}
-    if token.get("kind") == "pc":
-        # The token shows the player's character: its handle and portrait, when it has them.
-        u = store.users.get(token.get("user_id") or "")
-        c = store.characters.get((u or {}).get("character_id") or "")
-        if c and c.get("draft"):
-            c = None
+    if token.get("kind") in ("pc", "sheet"):
+        # The token shows its character: handle, portrait and HP, when it has them.
+        c = token_character(store, token)
         image = (c or {}).get("image")
         hp = None
-        if c:
+        if c and (for_dm or c.get("kind") == "pc"):
             d = characters.derived(c)
             if d["hp_max"] > 0:
                 hp = {
@@ -119,14 +129,33 @@ def element_out(store, el: dict) -> dict:
             "handle": (c or {}).get("handle", ""),
             "portrait": image if isinstance(image, str) and image else None,  # the sheet keeps a URL
             "hp": hp,  # for the token's health bar; None without a (finished) sheet
+            "sheet_kind": (c or {}).get("kind"),
+            "owner_id": (c or {}).get("owner_id"),
         }
     return out
 
 
 def owns_token(user: dict, el: dict) -> bool:
-    """Players may move (only) the token of their own character."""
+    """Players may move (only) tokens of their own character: their PC token, or a token of their sheet."""
     t = el.get("token") or {}
-    return t.get("kind") == "pc" and t.get("user_id") == user.get("id")
+    if t.get("kind") == "pc":
+        return t.get("user_id") == user.get("id")
+    if t.get("kind") == "sheet":
+        c = get_store().characters.get(t.get("character_id") or "")
+        return bool(c) and c.get("kind") == "pc" and c.get("owner_id") == user.get("id")
+    return False
+
+
+def sheet_tokens_of(store, character_id: str) -> list[dict]:
+    return store.board_elements.find(lambda e: (e.get("token") or {}).get("character_id") == character_id)
+
+
+def emit_character_tokens(store, c: dict) -> None:
+    """Re-send every token showing this character (its handle, portrait or HP changed)."""
+    for el in sheet_tokens_of(store, c["id"]):
+        emit_element(store, el)
+    if c.get("kind") == "pc":
+        emit_pc_tokens(store, c.get("owner_id"))
 
 
 def pc_tokens_of(store, user_id: str) -> list[dict]:
@@ -193,8 +222,13 @@ def emit_element(store, el: dict, was_hidden: bool | None = None) -> None:
         emit_dm("board:element", out)
         if was_hidden is False:
             emit_players("board:element:deleted", {"id": el["id"]})
-    else:
+        return
+    players_out = element_out(store, el, for_dm=False)
+    if players_out == out:
         emit_all("board:element", out)
+    else:
+        emit_dm("board:element", out)
+        emit_players("board:element", players_out)
 
 
 def _restack(store, element_id: str, step: int) -> list[dict]:
@@ -227,7 +261,7 @@ def get_board():
         (e for e in store.board_elements.all() if visible(g.user, e)), key=lambda e: e.get("z", 0)
     )
     strokes = sorted(store.strokes.all(), key=lambda s: s.get("ts", 0))
-    return jsonify(elements=[element_out(store, e) for e in els], strokes=strokes, settings=board_settings(store))
+    return jsonify(elements=[element_out(store, e, bool(g.user.get("is_dm"))) for e in els], strokes=strokes, settings=board_settings(store))
 
 
 @bp.patch("/board/settings")
@@ -249,10 +283,12 @@ def edit_settings():
 @bp.post("/board/elements")
 @dm_required
 def place():
-    """Body: ``{resource_id, x, y, w?, h?, hidden?}`` or ``{token: {kind, user_id?, label?}, x, y}``.
+    """Body: ``{resource_id, x, y, w?, h?, hidden?}`` or ``{token: {kind, user_id?, character_id?, label?}, x, y}``.
 
-    Tokens: ``pc`` is a square in that player's colour, ``enemy`` a skull square. A player has one
-    ``pc`` token: placing theirs again moves the existing one (200, not 201).
+    Tokens: ``pc`` is a square in that player's colour, ``enemy`` a skull square, ``sheet`` a square
+    for any character sheet (NPCs too; several may share one sheet). A player has one ``pc`` token:
+    placing theirs again moves the existing one (200, not 201). A ``sheet`` token of a sheet that is a
+    player's current character is that player's ``pc`` token.
     Placed on top of everything else.
     """
     store = get_store()
@@ -272,6 +308,17 @@ def place():
         if not isinstance(token, dict) or token.get("kind") not in TOKEN_KINDS:
             abort(400, "token.kind must be pc or enemy")
         t = {"kind": token["kind"], "label": str(token.get("label") or "")[:40]}
+        if t["kind"] == "sheet":
+            c = store.characters.get(token.get("character_id") or "")
+            if not c:
+                abort(400, "no such character")
+            if c.get("draft"):
+                abort(409, "that character is still being created")
+            player = next((u for u in store.users.find(character_id=c["id"]) if not u.get("is_dm")), None)
+            if player:
+                t, token = {"kind": "pc", "label": ""}, {"kind": "pc", "user_id": player["id"]}
+            else:
+                t["character_id"] = c["id"]
         if t["kind"] == "pc":
             u = store.users.get(token.get("user_id") or "")
             if not u or u.get("is_dm"):
@@ -375,7 +422,7 @@ def move(element_id: str):
     emit_element(store, el, was_hidden=bool(before.get("hidden")))
     for t in riders:
         emit_element(store, t)
-    return jsonify(element_out(store, el))
+    return jsonify(element_out(store, el, bool(g.user.get("is_dm"))))
 
 
 @bp.delete("/board/elements/<element_id>")
