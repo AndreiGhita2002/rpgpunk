@@ -86,14 +86,10 @@ export function cellAt(m: GridMap, x: number, y: number): [number, number] | nul
   return c >= 0 && c < m.cols && r >= 0 && r < m.rows ? [c, r] : null
 }
 
-/**
- * The grid line nearest a map point, if it is within ``tol`` px. ``only`` limits it to horizontal
- * or vertical lines (a drag along a line mustn't catch the lines crossing it).
- */
-export function edgeAt(m: GridMap, x: number, y: number, tol = 9, only?: 'h' | 'v'): string | null {
+/** The grid line nearest a map point, if it is within ``tol`` px. */
+export function edgeAt(m: GridMap, x: number, y: number, tol = 9): string | null {
   const gx = Math.round(x / CELL), gy = Math.round(y / CELL)
-  const dx = only === 'h' ? Infinity : Math.abs(x - gx * CELL)
-  const dy = only === 'v' ? Infinity : Math.abs(y - gy * CELL)
+  const dx = Math.abs(x - gx * CELL), dy = Math.abs(y - gy * CELL)
   if (Math.min(dx, dy) > tol) return null
   if (dx < dy) {
     const r = Math.floor(y / CELL)
@@ -101,6 +97,35 @@ export function edgeAt(m: GridMap, x: number, y: number, tol = 9, only?: 'h' | '
   }
   const c = Math.floor(x / CELL)
   return gy >= 0 && gy <= m.rows && c >= 0 && c < m.cols ? `h:${c}:${gy}` : null
+}
+
+/** The grid corner (line crossing) nearest a map point, as [column line, row line]. */
+export function nearestCorner(m: GridMap, x: number, y: number): [number, number] {
+  return [Math.max(0, Math.min(m.cols, Math.round(x / CELL))), Math.max(0, Math.min(m.rows, Math.round(y / CELL)))]
+}
+
+/**
+ * The edges along a line from grid corner ``a`` to corner ``b``: straight along a grid line, or
+ * for a slanted line the staircase of edges that stays closest to it.
+ */
+export function edgePath(a: [number, number], b: [number, number]): string[] {
+  const dx = b[0] - a[0], dy = b[1] - a[1]
+  const nx = Math.abs(dx), ny = Math.abs(dy), sx = Math.sign(dx), sy = Math.sign(dy)
+  let [x, y] = a
+  const out: string[] = []
+  for (let ix = 0, iy = 0; ix < nx || iy < ny;) {
+    // step along whichever axis the ideal line reaches first
+    if (iy >= ny || (ix < nx && (ix + 0.5) / nx < (iy + 0.5) / ny)) {
+      out.push(`h:${Math.min(x, x + sx)}:${y}`)
+      x += sx
+      ix++
+    } else {
+      out.push(`v:${x}:${Math.min(y, y + sy)}`)
+      y += sy
+      iy++
+    }
+  }
+  return out
 }
 
 /** Endpoints of an edge in map px. */

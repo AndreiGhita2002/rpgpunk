@@ -4,7 +4,7 @@ import type { Resource } from '../types'
 import { SectionRule, SlantButton, Wordmark } from '../theme/primitives'
 import GridMapView from '../map/GridMapView'
 import {
-  ALL_LAYERS, BRUSH_SIZES, brushCells, CELL, cellAt, fillRegion, paintCells, cellKey, cellLabel, counts, EDGES, edgeAt, edgeLine, emptyMap, FLOORS, imageAt, LAYERS,
+  ALL_LAYERS, BRUSH_SIZES, brushCells, CELL, cellAt, edgePath, fillRegion, nearestCorner, paintCells, cellKey, cellLabel, counts, EDGES, edgeAt, edgeLine, emptyMap, FLOORS, imageAt, LAYERS,
   MAX_CELLS, MIN_CELLS, PROPS,
   resizeMap, sizeLabel,
   type EdgeId, type FloorId, type GridMap, type LayerId, type MapImage, type PropId,
@@ -38,8 +38,6 @@ interface Gesture {
   before: GridMap
   last: [number, number]
   edgeOp: 'add' | 'remove'
-  /** edge mode: the drag follows horizontal or vertical lines, decided by how it starts */
-  orient?: 'h' | 'v'
   /** image mode: moving an image (pointer offset from its corner) */
   move?: { id: string; ox: number; oy: number }
 }
@@ -89,6 +87,8 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
   const [selId, setSelId] = useState<string | null>(null)
   const [hover, setHover] = useState<[number, number] | null>(null)
   const [draft, setDraft] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
+  // edge mode: a drag draws a line of edges between the grid corners nearest its start and end
+  const [edgeDrag, setEdgeDrag] = useState<{ a: [number, number]; b: [number, number] } | null>(null)
   const [leaving, setLeaving] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -210,7 +210,7 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
       return paintCells(m, cells, brush)
     }
     if (mode === 'edge') {
-      const key = edgeAt(m, x, y, edgeTol, g.orient)
+      const key = edgeAt(m, x, y, edgeTol)
       if (!key) return m
       if (g.edgeOp === 'add') return m.edges[key] === edgeType ? m : { ...m, edges: { ...m.edges, [key]: edgeType } }
       if (!m.edges[key]) return m
@@ -253,6 +253,18 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
     return m
   }
 
+  /** A line that starts on an edge of the same type removes edges instead of adding them. */
+  const lineRemoves = (m: GridMap, path: string[]) => m.edges[path[0]] === edgeType
+  const lineOfEdges = (m: GridMap, path: string[]): GridMap => {
+    const edges = { ...m.edges }
+    const remove = lineRemoves(m, path)
+    for (const k of path) {
+      if (remove) delete edges[k]
+      else edges[k] = edgeType
+    }
+    return { ...m, edges }
+  }
+
   /** Apply along the segment from the last point, so a fast drag doesn't skip cells. */
   const sweep = (m: GridMap, from: [number, number], to: [number, number], g: Gesture) => {
     const steps = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / 6))
@@ -284,8 +296,13 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
       setMap({ ...m, strokes: [...m.strokes, { color: ink, width, points: [p] }] })
       return
     }
-    // edges wait until the drag shows which way it goes (a plain click places the nearest one on release)
-    if (mode !== 'edge') setMap(applyAt(m, p[0], p[1], g))
+    if (mode === 'edge') {
+      // nothing changes until release: a click toggles the nearest line, a drag draws a line of edges
+      const v = nearestCorner(m, p[0], p[1])
+      setEdgeDrag({ a: v, b: v })
+      return
+    }
+    setMap(applyAt(m, p[0], p[1], g))
   }
 
   const onMove = (e: React.PointerEvent) => {
@@ -316,13 +333,10 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
       }
       return
     }
-    if (mode === 'edge' && !g.orient) {
-      const [sx, sy] = g.last
-      if (Math.hypot(p[0] - sx, p[1] - sy) < 6) return
-      g.orient = Math.abs(p[0] - sx) >= Math.abs(p[1] - sy) ? 'h' : 'v'
-      // starting on an edge of the same type (along this direction) removes instead of adding
-      const key = edgeAt(m, sx, sy, edgeTol, g.orient)
-      g.edgeOp = key && m.edges[key] === edgeType ? 'remove' : 'add'
+    if (mode === 'edge') {
+      const b = nearestCorner(m, p[0], p[1])
+      setEdgeDrag((d) => d && (d.b[0] === b[0] && d.b[1] === b[1] ? d : { ...d, b }))
+      return
     }
     setMap(sweep(m, g.last, p, g))
     g.last = p
@@ -334,11 +348,17 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
     setMovingImage(false)
     if (!g) return
     let m = mapRef.current
-    if (mode === 'edge' && !g.orient) {
-      // a click: toggles the nearest line
-      const key = edgeAt(m, g.last[0], g.last[1], edgeTol)
-      g.edgeOp = key && m.edges[key] === edgeType ? 'remove' : 'add'
-      m = applyAt(m, g.last[0], g.last[1], g)
+    if (mode === 'edge') {
+      const path = edgeDrag ? edgePath(edgeDrag.a, edgeDrag.b) : []
+      setEdgeDrag(null)
+      if (path.length) {
+        m = lineOfEdges(m, path)
+      } else {
+        // a click: toggles the nearest line
+        const key = edgeAt(m, g.last[0], g.last[1], edgeTol)
+        g.edgeOp = key && m.edges[key] === edgeType ? 'remove' : 'add'
+        m = applyAt(m, g.last[0], g.last[1], g)
+      }
       setMap(m)
     }
     if (mode === 'image' && draft) {
@@ -409,6 +429,22 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
   const highlight = (() => {
     if (!hover || mode === 'draw' || mode === 'image') return null
     const col = mode === 'erase' ? 'var(--magenta)' : 'var(--yellow)'
+    if (mode === 'edge' && edgeDrag && (edgeDrag.a[0] !== edgeDrag.b[0] || edgeDrag.a[1] !== edgeDrag.b[1])) {
+      // the line being dragged: yellow where it adds, magenta where it removes
+      const path = edgePath(edgeDrag.a, edgeDrag.b)
+      const c = lineRemoves(map, path) ? 'var(--magenta)' : 'var(--yellow)'
+      return (
+        <g className="mm-edge-line" pointerEvents="none">
+          <line x1={edgeDrag.a[0] * CELL} y1={edgeDrag.a[1] * CELL} x2={edgeDrag.b[0] * CELL} y2={edgeDrag.b[1] * CELL}
+            stroke={c} strokeWidth={1} strokeDasharray="3 3" strokeOpacity={0.6} />
+          {path.map((k) => {
+            const [x1, y1, x2, y2] = edgeLine(k)
+            return <line key={k} className="mm-hover-edge" x1={x1} y1={y1} x2={x2} y2={y2} stroke={c} strokeWidth={4} />
+          })}
+          {[edgeDrag.a, edgeDrag.b].map(([x, y], i) => <circle key={i} cx={x * CELL} cy={y * CELL} r={4} fill={c} />)}
+        </g>
+      )
+    }
     const key = mode === 'edge' || (mode === 'erase' && erase.edges) ? edgeAt(map, hover[0], hover[1], edgeTol) : null
     if (key && (mode === 'edge' || map.edges[key])) {
       const [x1, y1, x2, y2] = edgeLine(key)
@@ -573,7 +609,7 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
                     )
                   })}
                 </div>
-                <p className="hint">Drag along the grid lines. Starting on an edge of the same type removes instead.</p>
+                <p className="hint">Drag from one grid corner to another to draw a line of edges; a slanted line becomes steps. Click a line to place or remove one edge. A line that starts on an edge of the same type removes instead.</p>
               </>
             )}
 
