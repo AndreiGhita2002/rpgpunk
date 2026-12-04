@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import type { CharacterSummary, Me, Rules, Sheet, User } from '../types'
-import CharacterSheet, { type RollRequest } from './CharacterSheet'
+import SheetPanel, { type RollRequest } from './sheet/SheetPanel'
 
-/** Left drawer: your character sheet. The DM can switch between every sheet (PCs and NPCs). */
+/**
+ * Left drawer: your character sheet. The DM gets the SHEET ▸ chips to switch between every PC,
+ * plus NPCs; players can switch to sheets the DM has put on the board.
+ */
 export default function SheetDrawer({ me, rules, users, characters, characterId, setCharacterId, version, hidden }: {
   me: Me
   rules: Rules
@@ -30,62 +33,91 @@ export default function SheetDrawer({ me, rules, users, characters, characterId,
 
   const roll = async (r: RollRequest) => {
     if (!sheet) return
+    setError('')
+    const hide = me.is_dm && sheet.kind === 'npc' ? hiddenNpcRolls : false
     try {
-      await api.check({ character_id: sheet.id, modifier, ...r, hidden: me.is_dm && sheet.kind === 'npc' ? hiddenNpcRolls : false })
+      if (r.dice) await api.roll(r.dice.expr, { label: r.dice.label, hidden: hide, character_id: sheet.id })
+      else await api.check({ character_id: sheet.id, modifier, ...r, hidden: hide })
     } catch (e) {
       setError((e as Error).message)
     }
   }
 
-  const owner = (c: CharacterSummary) => users.find((u) => u.id === c.owner_id)?.name
+  const newNpc = async () => {
+    const c = await api.createCharacter({ kind: 'npc', handle: 'New NPC' })
+    setCharacterId(c.id)
+  }
+
+  const onChange = useCallback((s: Sheet) => setSheet(s), [])
+  const pcs = characters.filter((c) => c.kind === 'pc')
+  const npcs = characters.filter((c) => c.kind === 'npc')
+  const ownerColor = (c: CharacterSummary) => users.find((u) => u.id === c.owner_id)?.color ?? 'var(--pink)'
+  const showChips = me.is_dm || characters.length > 1
 
   return (
     <aside className={`drawer drawer-left sheet-drawer ${hidden ? 'drawer-hidden' : ''}`}>
-      <header className="drawer-header">
-        {(me.is_dm || characters.length > 1) && (
-          <select value={characterId ?? ''} onChange={(e) => setCharacterId(e.target.value || null)}>
-            <option value="">— pick a sheet —</option>
-            {characters.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.kind === 'npc' ? '[NPC] ' : ''}{c.handle || '(unnamed)'}{owner(c) ? ` — ${owner(c)}` : ''}
-              </option>
-            ))}
-          </select>
-        )}
-        <label className="roll-modifier">
-          roll mod <input type="number" value={modifier} onChange={(e) => setModifier(parseInt(e.target.value) || 0)} />
-        </label>
-        {me.is_dm && sheet?.kind === 'npc' && (
-          <label><input type="checkbox" checked={hiddenNpcRolls} onChange={(e) => setHiddenNpcRolls(e.target.checked)} /> hidden NPC rolls</label>
-        )}
-        {me.is_dm && sheet && (
-          <button onClick={() => confirm(`Delete ${sheet.handle || 'this character'} permanently?`) && api.deleteCharacter(sheet.id).then(() => setCharacterId(null))}>
-            delete
-          </button>
-        )}
-        {me.is_dm && sheet && <PdfImport sheet={sheet} onDone={setSheet} />}
-      </header>
-      {error && <p className="error">{error}</p>}
+      {showChips && (
+        <div className="sheet-chips">
+          <span className="sheet-chips-label">SHEET ▸</span>
+          {pcs.map((c) => (
+            <button key={c.id} className={`sheet-chip ${c.id === characterId ? 'on' : ''}`} style={{ '--chip': ownerColor(c) } as React.CSSProperties}
+              onClick={() => setCharacterId(c.id)}>
+              {c.handle || '(unnamed)'}
+            </button>
+          ))}
+          {npcs.length > 0 && (
+            <select className={`npc-select ${npcs.some((c) => c.id === characterId) ? 'on' : ''}`} aria-label="NPC sheets"
+              value={npcs.some((c) => c.id === characterId) ? characterId! : ''} onChange={(e) => e.target.value && setCharacterId(e.target.value)}>
+              <option value="">NPCs ▾</option>
+              {npcs.map((c) => <option key={c.id} value={c.id}>{c.handle || '(unnamed)'}</option>)}
+            </select>
+          )}
+          {me.is_dm && <button className="sheet-chip sheet-chip-new" onClick={newNpc}>+ NPC</button>}
+        </div>
+      )}
+      {sheet && (
+        <div className="sheet-tools">
+          <label>roll mod <input type="number" value={modifier} onChange={(e) => setModifier(parseInt(e.target.value) || 0)} /></label>
+          {me.is_dm && sheet.kind === 'npc' && (
+            <label><input type="checkbox" checked={hiddenNpcRolls} onChange={(e) => setHiddenNpcRolls(e.target.checked)} /> hidden rolls</label>
+          )}
+          {me.is_dm && <PdfImport sheet={sheet} onDone={setSheet} />}
+          {me.is_dm && (
+            <button className="btn-danger" onClick={() => confirm(`Delete ${sheet.handle || 'this character'} permanently?`) && api.deleteCharacter(sheet.id).then(() => setCharacterId(null))}>
+              delete
+            </button>
+          )}
+        </div>
+      )}
+      {error && <div className="alert alert-error">✕ {error}</div>}
       {sheet ? (
-        <CharacterSheet key={sheet.id} sheet={sheet} rules={rules} onChange={setSheet} onRoll={roll} />
+        <SheetPanel key={sheet.id} sheet={sheet} rules={rules} users={users} isDm={me.is_dm} onChange={onChange} onRoll={roll} />
       ) : (
-        <p className="hint">no sheet selected</p>
+        <p className="hint drawer-empty">{me.is_dm ? 'pick a sheet above' : 'no sheet yet'}</p>
       )}
     </aside>
   )
 }
 
 function PdfImport({ sheet, onDone }: { sheet: Sheet; onDone: (s: Sheet) => void }) {
+  const [error, setError] = useState('')
   return (
-    <label className="pdf-upload">
-      import PDF
+    <label className="pdf-upload" title={error}>
+      ⇪ import PDF
       <input
         type="file"
         accept="application/pdf"
         hidden
         onChange={async (e) => {
           const f = e.target.files?.[0]
-          if (f && confirm('Overwrite this sheet with the PDF? (undoable)')) onDone(await api.importPdf(sheet.id, f))
+          e.target.value = ''
+          if (!f || !confirm('Overwrite this sheet with the PDF? (undoable)')) return
+          try {
+            onDone(await api.importPdf(sheet.id, f))
+          } catch (err) {
+            setError((err as Error).message)
+            alert((err as Error).message)
+          }
         }}
       />
     </label>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import type { Me, Rules, Sheet } from '../types'
-import CharacterSheet from '../components/CharacterSheet'
+import SheetPanel from '../components/sheet/SheetPanel'
 import { SlantButton } from '../theme/primitives'
 import OnboardShell from './OnboardShell'
 
@@ -92,7 +92,7 @@ export default function CharacterCreate({ me, rules, onDone, onLogout }: {
           <SlantButton onClick={() => finish()} disabled={!sheet.handle}>DONE ▸</SlantButton>
         </div>
         {error && <div className="alert alert-error">✕ {error}</div>}
-        <CharacterSheet sheet={sheet} rules={rules} onChange={setSheet} />
+        <SheetPanel sheet={sheet} rules={rules} users={[me]} isDm={false} onChange={setSheet} forceEdit />
       </OnboardShell>
     )
   }

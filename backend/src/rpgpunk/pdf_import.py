@@ -177,13 +177,18 @@ def read_fields(data: bytes) -> dict[str, Any]:
     except Exception as e:  # pypdf raises a zoo of exception types on bad input
         raise PdfImportError(f"could not read PDF: {e}") from e
     if not fields:
-        raise PdfImportError("PDF has no form fields; is this the fillable character sheet?")
+        raise PdfImportError(
+            "this PDF has no fillable fields (it was probably printed or flattened) — "
+            "upload the fillable version, or fill the sheet in by hand"
+        )
     out = {}
     for name, f in fields.items():
         v = f.get("/V")
         if v is None:
             continue
         out[name] = str(v)
+        # some copies of the sheet have doubled spaces in field names ("LVLWardrobe  Style COOL")
+        out.setdefault(" ".join(name.split()), str(v))
     return out
 
 
@@ -233,27 +238,32 @@ def sheet_from_fields(f: dict[str, Any]) -> dict:
             "ammo": s(f"AMMORow{n}"),
             "rof": s(f"ROFRow{n}"),
             "notes": s(f"NOTESRow{n}"),
+            "mag": "",
+            "skill": "",
         }
 
     # "Death Save" on the PDF is the final value; store the difference from BODY as a penalty.
     if f.get("Death Save"):
         sheet["death_save_penalty"] = max(0, sheet["stats"]["BODY"] - _as_int(f.get("Death Save")))
 
-    for key, name in LIFEPATH_PDF.items():
-        sheet["lifepath"][key] = s(name)
-    sheet["friends"] = [s(f"Friend {i}") for i in range(1, rules.FRIEND_ROWS + 1)]
-    sheet["love_affairs"] = [s(f"Love Affair {i}") for i in range(1, rules.LOVE_AFFAIR_ROWS + 1)]
+    # The paper sheet's layout (fixed lifepath boxes, friend / love affair / enemy rows) is the
+    # pre-v2 schema; build that and let migrate_sheet turn it into prompt lists and tagged people.
+    sheet["schema"] = 1
+    sheet["lifepath"] = {key: s(name) for key, name in LIFEPATH_PDF.items()}
+    sheet["friends"] = [s(f"Friend {i}") for i in range(1, 4)]
+    sheet["love_affairs"] = [s(f"Love Affair {i}") for i in range(1, 4)]
     sheet["enemies"] = [
         {"who": s(a), "cause": s(b), "throw_at_you": s(c), "whats_gonna_happen": s(d)} for a, b, c, d in ENEMY_PDF
     ]
-    sheet["gear"] = [{"name": s(f"Gear {i}"), "notes": s(f"Gear Notes {i}")} for i in range(1, rules.GEAR_ROWS + 1)]
+    sheet["gear"] = [{"name": s(f"Gear {i}"), "qty": "", "notes": s(f"Gear Notes {i}")} for i in range(1, rules.GEAR_ROWS + 1)]
 
     for key, (box, slots) in CYBERWARE_PDF.items():
         sec = sheet["cyberware"][key]
         if box:
             sec["installed"] = _checked(f.get(box))
-        sec["slots"] = [{"name": s(a), "data": s(b)} for a, b in slots]
+        sec["slots"] = [{"name": s(a), "data": s(b), "hl": 0} for a, b in slots]
 
+    characters.migrate_sheet(sheet)
     return characters.initialise_derived_fields(sheet)
 
 

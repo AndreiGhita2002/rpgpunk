@@ -4,7 +4,12 @@ from pathlib import Path
 import pytest
 from pypdf import PdfReader, PdfWriter
 
-SHEET = Path(__file__).resolve().parents[2] / "RTG-CPR-CharacterSheet-Fillable.pdf"
+REPO = Path(__file__).resolve().parents[2]
+EXAMPLES = REPO / "example sheets"
+SHEET = next(
+    (p for p in (EXAMPLES / "RTG-CPR-CharacterSheet-Fillable.pdf", REPO / "RTG-CPR-CharacterSheet-Fillable.pdf") if p.exists()),
+    EXAMPLES / "RTG-CPR-CharacterSheet-Fillable.pdf",
+)
 pytestmark = pytest.mark.skipif(not SHEET.exists(), reason="official fillable sheet PDF not present")
 
 
@@ -46,7 +51,9 @@ def test_import_roundtrip(player):
     assert c["multi_skills"]["language"][0]["name"] == "Streetslang"
     assert c["multi_skills"]["science"][0] == {"name": "Chemistry", "level": 1}
     assert c["weapons"][0]["name"] == "Malorian Arms 3516" and c["armor"]["body"]["sp"] == 11
-    assert c["gear"][0]["name"] == "Guitar" and c["enemies"][0]["who"] == "Arasaka"
+    assert c["gear"][0]["name"] == "Guitar"
+    assert {"tag": "ENEMY", "name": "Arasaka"}.items() <= next(p for p in c["people"] if p["tag"] == "ENEMY").items()
+    assert isinstance(c["lifepath"], list) and c["lifepath"][0]["prompt"] == "Cultural Origins"
     assert c["cyberware"]["right_eye"]["installed"] is True and c["cyberware"]["right_eye"]["slots"][0]["name"] == "Kiroshi"
     assert c["cyberware"]["left_eye"]["installed"] is False
     assert c["cyberware"]["internal"]["slots"][0]["name"] == "Grafted muscle"
@@ -63,3 +70,28 @@ def test_rejects_non_form_pdf(player):
     r = player.post(f"/api/characters/{cid}/import-pdf",
                     data={"file": (io.BytesIO(buf.getvalue()), "x.pdf")}, content_type="multipart/form-data")
     assert r.status_code == 400
+
+
+JARED = EXAMPLES / "Jared Jamie.pdf"
+GIN = EXAMPLES / "Gin Jenson (3).pdf"
+
+
+@pytest.mark.skipif(not JARED.exists(), reason="example sheet not present")
+def test_example_sheet_imports(player):
+    cid = player.post("/api/characters").json["id"]
+    r = player.post(f"/api/characters/{cid}/import-pdf",
+                    data={"file": (io.BytesIO(JARED.read_bytes()), "jared.pdf")}, content_type="multipart/form-data")
+    assert r.status_code == 200, r.json
+    c = r.json
+    assert c["handle"].startswith("Jared") and c["role"] == "Media"
+    assert c["stats"]["WILL"] == 9 and c["stats"]["EMP"] == 6
+    assert any(l["answer"] == "High Fashion" for l in c["lifepath"])
+    assert [p["tag"] for p in c["people"]] == ["ROMANCE", "ROMANCE"]
+
+
+@pytest.mark.skipif(not GIN.exists(), reason="example sheet not present")
+def test_flattened_example_gets_friendly_error(player):
+    cid = player.post("/api/characters").json["id"]
+    r = player.post(f"/api/characters/{cid}/import-pdf",
+                    data={"file": (io.BytesIO(GIN.read_bytes()), "gin.pdf")}, content_type="multipart/form-data")
+    assert r.status_code == 400 and "fill the sheet in by hand" in r.json["error"]

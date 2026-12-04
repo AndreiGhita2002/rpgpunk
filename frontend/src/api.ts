@@ -86,7 +86,7 @@ export const api = {
   // log
   log: () => get<LogMessage[]>('/api/log'),
   chat: (text: string) => post<LogMessage>('/api/log/chat', { text }),
-  roll: (expr: string, opts: { hidden?: boolean; label?: string } = {}) =>
+  roll: (expr: string, opts: { hidden?: boolean; label?: string; character_id?: string } = {}) =>
     post<LogMessage>('/api/log/roll', { expr, ...opts }),
   check: (body: {
     character_id: string

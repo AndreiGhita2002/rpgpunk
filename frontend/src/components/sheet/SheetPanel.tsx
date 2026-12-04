@@ -1,0 +1,202 @@
+import { useCallback, useEffect, useState } from 'react'
+import { api } from '../../api'
+import type { Rules, Sheet, SheetEdit, User } from '../../types'
+import { SegBar, timeHM } from '../../theme/primitives'
+import { RESOURCE_MIME } from '../Board'
+import { type Commit, Field, num, Stepper, usePending } from './fields'
+import { BioTab, CyberTab, type Ctx, GearTab, NotesTab, PortraitInput, type RollRequest, StatsTab } from './tabs'
+
+export type { RollRequest } from './tabs'
+
+const TABS = ['STATS', 'CYBER', 'GEAR', 'BIO', 'NOTES'] as const
+type Tab = (typeof TABS)[number]
+
+function fmt(v: unknown) {
+  if (v == null || v === '') return '∅'
+  if (typeof v === 'object') return Array.isArray(v) ? `[${v.length}]` : '{…}'
+  const s = String(v)
+  return s.length > 24 ? `${s.slice(0, 23)}…` : s
+}
+
+function describe(e: SheetEdit) {
+  if (e.source === 'pdf') return 'imported PDF'
+  const first = e.changes[0]
+  if (!first) return '—'
+  const field = first.path.replace(/^stats\./, '').replace(/^hp_current$/, 'HP').replace(/^humanity\.current$/, 'HUM')
+  const more = e.changes.length > 1 ? ` +${e.changes.length - 1}` : ''
+  return `${e.source === 'undo' ? '⟲ ' : ''}${field} ${fmt(first.old)}→${fmt(first.new)}${more}`
+}
+
+/**
+ * The character sheet (SheetPanel in the design canvas): read-only by default, ✎ EDIT turns
+ * on edit controls for this viewer only. Every change is one PATCH and one edit-log row.
+ */
+export default function SheetPanel({ sheet, rules, users, isDm, onChange, onRoll, forceEdit, flagged }: {
+  sheet: Sheet
+  rules: Rules
+  users: User[]
+  isDm: boolean
+  onChange: (s: Sheet) => void
+  onRoll?: (r: RollRequest) => void
+  /** always in edit mode (character creation) */
+  forceEdit?: boolean
+  flagged?: Set<string>
+}) {
+  const canEdit = !!sheet.can_edit
+  const [editing, setEditing] = useState(false)
+  const ed = canEdit && (editing || !!forceEdit)
+  const [tab, setTab] = useState<Tab>('STATS')
+  const [error, setError] = useState('')
+  const [edits, setEdits] = useState<SheetEdit[]>([])
+  const [historyOpen, setHistoryOpen] = useState(false)
+
+  const commit: Commit = useCallback(async (changes) => {
+    setError('')
+    try {
+      onChange(await api.editCharacter(sheet.id, changes))
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }, [sheet.id, onChange])
+  const pending = usePending(commit)
+
+  // the edit log (only for people who can edit this sheet)
+  useEffect(() => {
+    if (!canEdit) return
+    api.history(sheet.id).then(setEdits).catch(() => setEdits([]))
+  }, [sheet.id, sheet.updated_at, canEdit])
+
+  const undo = async (id: string) => {
+    setError('')
+    try {
+      onChange(await api.undo(sheet.id, id))
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  const owner = users.find((u) => u.id === sheet.owner_id)
+  const color = sheet.kind === 'npc' ? 'var(--magenta)' : owner?.color ?? 'var(--pink)'
+  const playerName = sheet.kind === 'npc' ? 'NPC' : owner?.name ?? ''
+  const d = sheet.derived
+  const hp = pending.value('hp_current', num(sheet.hp_current))
+  const hum = pending.value('humanity.current', num(sheet.humanity?.current))
+  const humMax = num(sheet.humanity?.max) || d.humanity_from_emp
+  const sp = rules.armor_locations
+    .filter((l) => sheet.armor?.[l]?.name || num(sheet.armor?.[l]?.sp))
+    .map((l) => `${l} ${num(sheet.armor[l].sp_current ?? sheet.armor[l].sp)}`)
+  const hpNote = hp <= 0 ? 'MORTALLY WOUNDED' : hp < d.seriously_wounded_threshold ? 'SERIOUSLY WOUNDED' : `seriously wounded < ${d.seriously_wounded_threshold}`
+  const hpBad = hp < d.seriously_wounded_threshold
+
+  const setRole = (role: string) => {
+    const ability = rules.roles.find((r) => r.name === role)?.ability ?? ''
+    commit([{ path: 'role', value: role }, { path: 'role_ability', value: ability }])
+  }
+
+  const ctx: Ctx = { sheet, rules, ed, canEdit, isDm, commit, pending, roll: onRoll, color, playerName, flagged }
+  const last = edits[0]
+
+  return (
+    <div className={`sheet-panel sheet-${sheet.kind} ${ed ? 'sheet-editing' : ''}`} data-character-id={sheet.id}>
+      <div className="sp-head">
+        <div className="sp-portrait" style={{ borderColor: color, color }}>
+          {sheet.image ? <img src={sheet.image} alt="" /> : '[ IMG ]'}
+        </div>
+        <div className="sp-ident">
+          {ed ? <Field path="handle" sheet={sheet} commit={commit} placeholder="handle" className="sp-name-input" />
+            : <div className="sp-name" style={{ color }}>{sheet.handle || '(unnamed)'}</div>}
+          {ed ? (
+            <div className="sp-ident-edit">
+              <select value={sheet.role} aria-label="Role" onChange={(e) => setRole(e.target.value)}>
+                <option value="">— role —</option>
+                {rules.roles.map((r) => <option key={r.name} value={r.name}>{r.name}</option>)}
+                {sheet.role && !rules.roles.some((r) => r.name === sheet.role) && <option value={sheet.role}>{sheet.role}</option>}
+              </select>
+              <label>rank <Field path="role_ability_rank" sheet={sheet} commit={commit} type="number" className="tiny" /></label>
+              <PortraitInput sheet={sheet} commit={commit} />
+            </div>
+          ) : (
+            <div className="sp-sub">
+              {(sheet.role || 'no role').toUpperCase()} · RANK {num(sheet.role_ability_rank)}{playerName && <> · <span className="sp-player">{playerName}</span></>}
+            </div>
+          )}
+        </div>
+        {canEdit && !forceEdit && (
+          <button className={`sp-edit ${ed ? 'on' : ''}`} aria-pressed={ed} onClick={() => setEditing((x) => !x)}>
+            {ed ? '✓ DONE' : '✎ EDIT'}
+          </button>
+        )}
+        {isDm && sheet.resource_id && (
+          <button className="sp-drag" draggable aria-label="Drag sheet onto board" title="Drag onto board"
+            onDragStart={(e) => {
+              e.dataTransfer.setData(RESOURCE_MIME, sheet.resource_id)
+              e.dataTransfer.effectAllowed = 'copy'
+            }}>⇲</button>
+        )}
+      </div>
+
+      <div className="sp-vitals">
+        <div className="vital vital-hp">
+          <div className="vital-top">
+            <span>HP</span>
+            <span className="vital-num">
+              {ed && <Stepper path="hp_current" current={num(sheet.hp_current)} pending={pending} label="HP" min={-99} max={d.hp_max} className="vital-step" />}
+              <b>{hp}</b> / {d.hp_max}
+            </span>
+          </div>
+          <SegBar value={hp} max={d.hp_max} color="var(--magenta)" />
+          <div className={`vital-note ${hpBad ? 'bad' : 'warn'}`}>{hpNote}</div>
+        </div>
+        <div className="vital vital-hum">
+          <div className="vital-top">
+            <span>HUMANITY</span>
+            <span className="vital-num">
+              {ed && <Stepper path="humanity.current" current={num(sheet.humanity?.current)} pending={pending} label="Humanity" max={humMax} className="vital-step" />}
+              <b>{hum}</b> / {humMax}
+            </span>
+          </div>
+          <SegBar value={hum} max={humMax} color="var(--green)" />
+          <div className="vital-note muted">{sp.length ? `SP ${sp.join(' · ')} · ` : ''}death {d.death_save}</div>
+        </div>
+      </div>
+
+      <nav className="sp-tabs" aria-label="Sheet sections">
+        {TABS.map((t) => (
+          <button key={t} className={tab === t ? 'active' : ''} aria-current={tab === t} onClick={() => setTab(t)}>{t}</button>
+        ))}
+      </nav>
+
+      {error && <div className="alert alert-error sp-error">✕ {error}</div>}
+
+      <div className={`sp-body sp-tab-${tab.toLowerCase()}`}>
+        {tab === 'STATS' && <StatsTab {...ctx} />}
+        {tab === 'CYBER' && <CyberTab {...ctx} />}
+        {tab === 'GEAR' && <GearTab {...ctx} />}
+        {tab === 'BIO' && <BioTab {...ctx} />}
+        {tab === 'NOTES' && <NotesTab {...ctx} />}
+      </div>
+
+      {canEdit && (ed || historyOpen ? (
+        <div className="sp-editlog">
+          <div className="sp-editlog-head">
+            <span>EDIT LOG{playerName ? ` · ${playerName}` : ''}</span>
+            {!ed && <button className="link-btn" onClick={() => setHistoryOpen(false)}>close ✕</button>}
+          </div>
+          {edits.slice(0, 30).map((e) => (
+            <div key={e.id} className={`editlog-row ${e.undone ? 'undone' : ''}`}>
+              <span className="log-time">{timeHM(e.ts)}</span>
+              <span className="editlog-text">{e.user_name} · {describe(e)}</span>
+              {!e.undone && <button aria-label="Undo this edit" title="undo" onClick={() => undo(e.id)}>⟲</button>}
+            </div>
+          ))}
+          {!edits.length && <span className="hint">no edits yet — use − / + to change a value, ✓ DONE to go back to reading</span>}
+        </div>
+      ) : (
+        <div className="sp-footer">
+          <span>last edit · {last ? `${last.user_name} · ${describe(last)} · ${timeHM(last.ts)}` : 'none'}</span>
+          <button onClick={() => setHistoryOpen(true)}>⟲ history</button>
+        </div>
+      ))}
+    </div>
+  )
+}

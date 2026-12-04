@@ -52,6 +52,9 @@ def create_app(config: dict | None = None) -> Flask:
 
     db_path = None if app.config.get("IN_MEMORY_DB") else str(data_dir / "db.json")
     app.extensions["rpgpunk_store"] = Store(db_path)
+    from .characters import migrate_all
+
+    migrate_all(app.extensions["rpgpunk_store"])
 
     from .api import board, characters, log, misc, resources, users
 

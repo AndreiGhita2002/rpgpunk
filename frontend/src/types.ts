@@ -37,6 +37,9 @@ export interface Rules {
   cyberware_sections: { key: string; name: string; foundational: boolean; slots: number }[]
   armor_locations: string[]
   lifepath_fields: { key: string; name: string }[]
+  /** lifepath prompts printed on the official sheet */
+  book_prompts: string[]
+  people_tags: string[]
   rows: Record<string, number>
 }
 
@@ -51,6 +54,7 @@ export interface Derived {
   armor_penalty: number
   skill_base: Record<string, number>
   multi_skill_base: Record<string, number[]>
+  humanity_loss: number
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

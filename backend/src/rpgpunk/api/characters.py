@@ -62,6 +62,17 @@ def summary(c: dict) -> dict:
     }
 
 
+def _out(c: dict) -> dict:
+    """A sheet as sent to the current user: derived values, can_edit, no DM notes for players."""
+    out = model.for_viewer(model.with_derived(c), bool(g.user.get("is_dm")))
+    out["can_edit"] = can_edit(g.user, c)
+    return out
+
+
+def _touches_dm_notes(changes: list[dict]) -> bool:
+    return any(str(ch.get("path", "")).split(".")[0] == "dm_notes" for ch in changes if isinstance(ch, dict))
+
+
 def _sync_resource_name(store, c: dict) -> None:
     if c.get("resource_id"):
         store.resources.update(c["resource_id"], {"name": c.get("handle") or "(unnamed)"})
@@ -124,7 +135,7 @@ def _save_and_broadcast(store, c: dict) -> dict:
         emit_user(c["owner_id"], "character:updated", event)
     else:
         emit_all("character:updated", event)
-    return model.with_derived(c)
+    return _out(c)
 
 
 @bp.get("/rules")
@@ -174,16 +185,13 @@ def new_character():
         _sync_resource_name(store, c)
         if not is_draft(c):
             emit_all("character:updated", {"id": c["id"], "summary": summary(c)})
-    return jsonify(model.with_derived(c)), 201
+    return jsonify(_out(c)), 201
 
 
 @bp.get("/characters/<character_id>")
 @login_required
 def get_character(character_id: str):
-    c = _load(character_id)
-    out = model.with_derived(c)
-    out["can_edit"] = can_edit(g.user, c)
-    return jsonify(out)
+    return jsonify(_out(_load(character_id)))
 
 
 @bp.patch("/characters/<character_id>")
@@ -200,12 +208,14 @@ def edit_character(character_id: str):
         abort(400, "expected {changes: [{path, value}]}")
     if len(changes) > MAX_CHANGES_PER_EDIT:
         abort(400, "too many changes")
+    if not g.user.get("is_dm") and _touches_dm_notes(changes):
+        abort(403, "DM notes are for the DM")
     try:
         applied = model.apply_changes(c, changes)
     except model.PathError as e:
         abort(400, str(e))
     if not any(a["old"] != a["new"] or a.get("old_missing") for a in applied):
-        return jsonify(model.with_derived(c))
+        return jsonify(_out(c))
     _record_edit(store, c, applied)
     return jsonify(_save_and_broadcast(store, c))
 
@@ -223,9 +233,10 @@ def import_character_pdf(character_id: str):
         imported = import_pdf(f.read())
     except PdfImportError as e:
         abort(400, str(e))
-    # Keep anything the PDF can't carry (portrait, DM extras).
-    imported["image"] = c.get("image")
-    imported["extra"] = c.get("extra", {})
+    # Keep anything the PDF can't carry (portrait, DM extras, notes kept only here).
+    for key in ("image", "extra", "dm_notes", "backstory", "leads", "deck"):
+        if key in c:
+            imported[key] = c[key]
     # Replace list sections wholesale so row counts match the PDF.
     changes = []
     for key, val in imported.items():
@@ -246,6 +257,13 @@ def history(character_id: str):
     if not can_edit(g.user, c):
         abort(403, "you can't see this history")
     edits = get_store().sheet_edits.find(character_id=character_id)
+    if not g.user.get("is_dm"):
+        # hide the DM's notes from the player's view of the log
+        edits = [
+            {**e, "changes": [ch for ch in e["changes"] if not _touches_dm_notes([ch])]}
+            for e in edits
+        ]
+        edits = [e for e in edits if e["changes"]]
     edits.sort(key=lambda e: e["ts"], reverse=True)
     limit = request.args.get("limit", default=100, type=int)
     return jsonify(edits[:limit])
@@ -268,12 +286,16 @@ def undo(character_id: str):
         if target["undone"]:
             abort(409, "already undone")
     else:
+        is_dm = bool(g.user.get("is_dm"))
         candidates = store.sheet_edits.find(
-            lambda e: not e["undone"] and not e.get("undo_of"), character_id=character_id
+            lambda e: not e["undone"] and not e.get("undo_of") and (is_dm or not _touches_dm_notes(e["changes"])),
+            character_id=character_id,
         )
         if not candidates:
             abort(409, "nothing to undo")
         target = max(candidates, key=lambda e: e["ts"])
+    if not g.user.get("is_dm") and _touches_dm_notes(target["changes"]):
+        abort(403, "DM notes are for the DM")
     try:
         applied = model.apply_changes(c, model.inverse_changes(target["changes"]))
     except model.PathError as e:

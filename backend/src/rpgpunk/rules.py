@@ -152,11 +152,16 @@ LIFEPATH_FIELDS = [
     ("life_goals", "Life Goals"),
 ]
 
+# Tags for the people list on the BIO tab (friends, enemies, love affairs on the paper sheet).
+PEOPLE_TAGS = ["FRIEND", "ENEMY", "ROMANCE"]
+
 WEAPON_ROWS = 6
 GEAR_ROWS = 18
-FRIEND_ROWS = 3
-LOVE_AFFAIR_ROWS = 3
-ENEMY_ROWS = 3
+
+
+def book_prompts() -> list[str]:
+    """The lifepath prompts printed on the official sheet ("load book prompts")."""
+    return [name for _, name in LIFEPATH_FIELDS]
 
 
 def hit_points(body: int, will: int) -> int:
@@ -187,11 +192,7 @@ def as_public_dict() -> dict:
         "cyberware_sections": CYBERWARE_SECTIONS,
         "armor_locations": ARMOR_LOCATIONS,
         "lifepath_fields": [{"key": k, "name": n} for k, n in LIFEPATH_FIELDS],
-        "rows": {
-            "weapons": WEAPON_ROWS,
-            "gear": GEAR_ROWS,
-            "friends": FRIEND_ROWS,
-            "love_affairs": LOVE_AFFAIR_ROWS,
-            "enemies": ENEMY_ROWS,
-        },
+        "book_prompts": book_prompts(),
+        "people_tags": PEOPLE_TAGS,
+        "rows": {"weapons": WEAPON_ROWS, "gear": GEAR_ROWS},
     }

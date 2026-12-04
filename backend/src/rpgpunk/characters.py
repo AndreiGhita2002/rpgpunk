@@ -15,7 +15,7 @@ from typing import Any
 from . import rules
 
 # Top-level keys a client may never write through the edit API.
-PROTECTED_KEYS = {"id", "owner_id", "kind", "resource_id", "created_at", "updated_at", "derived", "draft"}
+PROTECTED_KEYS = {"id", "owner_id", "kind", "resource_id", "created_at", "updated_at", "derived", "draft", "schema"}
 
 _MISSING = object()
 
@@ -47,20 +47,20 @@ def blank_sheet(kind: str = "pc", owner_id: str | None = None) -> dict:
             "science": [{"name": "", "level": 0}, {"name": "", "level": 0}],
             "play_instrument": [{"name": "", "level": 0}, {"name": "", "level": 0}],
         },
-        "armor": {loc: {"name": "", "sp": 0, "penalty": 0} for loc in rules.ARMOR_LOCATIONS},
-        "weapons": [{"name": "", "dmg": "", "ammo": "", "rof": "", "notes": ""} for _ in range(rules.WEAPON_ROWS)],
+        # sp_current: what's left after ablation (the paper sheet only has SP)
+        "armor": {loc: {"name": "", "sp": 0, "sp_current": 0, "penalty": 0} for loc in rules.ARMOR_LOCATIONS},
+        # skill: key of the skill used for ATK rolls; mag: magazine size (ammo pips)
+        "weapons": [blank_weapon() for _ in range(rules.WEAPON_ROWS)],
         # --- page 2 ---
         "aliases": "",
         "improvement_points": {"current": 0, "total": 0},
         "reputation": 0,
         "reputation_events": "",
-        "lifepath": {k: "" for k, _ in rules.LIFEPATH_FIELDS},
-        "friends": ["" for _ in range(rules.FRIEND_ROWS)],
-        "love_affairs": ["" for _ in range(rules.LOVE_AFFAIR_ROWS)],
-        "enemies": [
-            {"who": "", "cause": "", "throw_at_you": "", "whats_gonna_happen": ""} for _ in range(rules.ENEMY_ROWS)
-        ],
-        "gear": [{"name": "", "notes": ""} for _ in range(rules.GEAR_ROWS)],
+        # Ordered prompt/answer pairs; players may use prompts that differ from the book.
+        "lifepath": [{"prompt": p, "answer": ""} for p in rules.book_prompts()],
+        # Friends, enemies and love affairs: [{"tag": FRIEND|ENEMY|ROMANCE, "name", "note"}]
+        "people": [],
+        "gear": [{"name": "", "qty": "", "notes": ""} for _ in range(rules.GEAR_ROWS)],
         "ammunition": "",
         "cash": "",
         "fashion": "",
@@ -68,18 +68,108 @@ def blank_sheet(kind: str = "pc", owner_id: str | None = None) -> dict:
         "rent": "",
         "lifestyle": "",
         "role_lifepath": "",
+        "backstory": "",
+        "leads": [],
+        # Only the DM ever sees this (stripped from every response to a player).
+        "dm_notes": "",
         # --- page 3 ---
+        # hl: humanity loss of each piece
         "cyberware": {
             sec["key"]: (
-                {"installed": False, "slots": [{"name": "", "data": ""} for _ in range(sec["slots"])]}
+                {"installed": False, "slots": [blank_cyberware() for _ in range(sec["slots"])]}
                 if sec["foundational"]
-                else {"slots": [{"name": "", "data": ""} for _ in range(sec["slots"])]}
+                else {"slots": [blank_cyberware() for _ in range(sec["slots"])]}
             )
             for sec in rules.CYBERWARE_SECTIONS
         },
+        # Cyberdeck: number of program slots and the programs loaded.
+        "deck": {"slots": 0, "programs": []},
         # Free-form extras the DM may want on NPC stat blocks.
         "extra": {},
+        "schema": SCHEMA_VERSION,
     }
+
+
+def blank_weapon() -> dict:
+    return {"name": "", "dmg": "", "ammo": "", "mag": "", "rof": "", "skill": "", "notes": ""}
+
+
+def blank_cyberware() -> dict:
+    return {"name": "", "data": "", "hl": 0}
+
+
+SCHEMA_VERSION = 2
+
+
+def migrate_sheet(sheet: dict) -> bool:
+    """Bring an older sheet up to SCHEMA_VERSION in place. Returns True if anything changed.
+
+    v2 (2026-12): lifepath becomes a prompt/answer list; friends, love_affairs and enemies merge
+    into a tagged ``people`` list; new fields backstory, leads, dm_notes, deck, armor sp_current,
+    gear qty, cyberware hl, weapon mag/skill.
+    """
+    if sheet.get("schema", 1) >= SCHEMA_VERSION:
+        return False
+    names = dict(rules.LIFEPATH_FIELDS)
+    lp = sheet.get("lifepath")
+    if isinstance(lp, dict):
+        rows = [{"prompt": names[k], "answer": str(lp.get(k) or "")} for k, _ in rules.LIFEPATH_FIELDS]
+        rows += [{"prompt": k, "answer": str(v)} for k, v in lp.items() if k not in names and v]
+        sheet["lifepath"] = rows
+    elif not isinstance(lp, list):
+        sheet["lifepath"] = [{"prompt": p, "answer": ""} for p in rules.book_prompts()]
+
+    people = sheet.get("people") if isinstance(sheet.get("people"), list) else []
+    for name in sheet.pop("friends", None) or []:
+        if isinstance(name, str) and name.strip():
+            people.append({"tag": "FRIEND", "name": name.strip(), "note": ""})
+    for name in sheet.pop("love_affairs", None) or []:
+        if isinstance(name, str) and name.strip():
+            people.append({"tag": "ROMANCE", "name": name.strip(), "note": ""})
+    for e in sheet.pop("enemies", None) or []:
+        if not isinstance(e, dict) or not any(str(v).strip() for v in e.values()):
+            continue
+        bits = [("cause", e.get("cause")), ("can throw at you", e.get("throw_at_you")),
+                ("what's gonna happen", e.get("whats_gonna_happen"))]
+        note = " · ".join(f"{k}: {v}" for k, v in bits if str(v or "").strip())
+        people.append({"tag": "ENEMY", "name": str(e.get("who") or "").strip() or "?", "note": note})
+    sheet["people"] = people
+
+    for key, default in (("backstory", ""), ("leads", []), ("dm_notes", "")):
+        sheet.setdefault(key, default)
+    sheet.setdefault("deck", {"slots": 0, "programs": []})
+    for loc in (sheet.get("armor") or {}).values():
+        if isinstance(loc, dict):
+            loc.setdefault("sp_current", loc.get("sp", 0))
+    for g in sheet.get("gear") or []:
+        if isinstance(g, dict):
+            g.setdefault("qty", "")
+    for w in sheet.get("weapons") or []:
+        if isinstance(w, dict):
+            w.setdefault("mag", "")
+            w.setdefault("skill", "")
+    for sec in (sheet.get("cyberware") or {}).values():
+        for slot in (sec or {}).get("slots") or []:
+            if isinstance(slot, dict):
+                slot.setdefault("hl", 0)
+    sheet["schema"] = SCHEMA_VERSION
+    return True
+
+
+def migrate_all(store) -> int:
+    n = 0
+    for c in store.characters.all():
+        if migrate_sheet(c):
+            store.characters.replace(c)
+            n += 1
+    return n
+
+
+def for_viewer(sheet: dict, is_dm: bool) -> dict:
+    """What a viewer may see of a sheet: players never get the DM's notes."""
+    if is_dm:
+        return sheet
+    return {k: v for k, v in sheet.items() if k != "dm_notes"}
 
 
 def _int(v: Any) -> int:
@@ -106,6 +196,12 @@ def derived(sheet: dict) -> dict:
         entries = (sheet.get("multi_skills") or {}).get(ms["key"]) or []
         multi_base[ms["key"]] = [stats[ms["stat"]] + _int(e.get("level")) for e in entries]
 
+    humanity_loss = 0
+    for sec in (sheet.get("cyberware") or {}).values():
+        for slot in (sec or {}).get("slots") or []:
+            if isinstance(slot, dict) and slot.get("name"):
+                humanity_loss += _int(slot.get("hl"))
+
     armor = sheet.get("armor") or {}
     armor_penalty = max([_int((armor.get(loc) or {}).get("penalty")) for loc in rules.ARMOR_LOCATIONS] or [0])
 
@@ -121,6 +217,7 @@ def derived(sheet: dict) -> dict:
         "armor_penalty": armor_penalty,
         "skill_base": skill_base,
         "multi_skill_base": multi_base,
+        "humanity_loss": humanity_loss,
     }
 
 

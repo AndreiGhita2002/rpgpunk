@@ -105,3 +105,52 @@ def test_player_character_is_a_draft_until_finished(player, dm, make_player, sio
 
     created = [e for e in sio.get_received() if e["name"] == "character:created"]
     assert len(created) == 1 and created[0]["args"][0]["handle"] == "Nyx"  # only announced on publish
+
+
+def test_migrate_v1_sheet():
+    from rpgpunk.characters import migrate_sheet
+
+    old = {
+        "lifepath": {"cultural_origins": "Night City", "personality": "", "custom_thing": "yes"},
+        "friends": ["Dex", ""], "love_affairs": ["", "Judy"],
+        "enemies": [{"who": "Halcyon", "cause": "burned ICE", "throw_at_you": "", "whats_gonna_happen": "trace"},
+                    {"who": "", "cause": "", "throw_at_you": "", "whats_gonna_happen": ""}],
+        "armor": {"body": {"name": "Kevlar", "sp": 7, "penalty": 0}},
+        "gear": [{"name": "Agent", "notes": ""}],
+        "weapons": [{"name": "Pistol", "dmg": "2d6", "ammo": "", "rof": "2", "notes": ""}],
+        "cyberware": {"internal": {"slots": [{"name": "Grafted muscle", "data": ""}]}},
+    }
+    assert migrate_sheet(old) and not migrate_sheet(old)
+    assert old["lifepath"][0] == {"prompt": "Cultural Origins", "answer": "Night City"}
+    assert {"prompt": "custom_thing", "answer": "yes"} in old["lifepath"]
+    assert old["people"] == [
+        {"tag": "FRIEND", "name": "Dex", "note": ""},
+        {"tag": "ROMANCE", "name": "Judy", "note": ""},
+        {"tag": "ENEMY", "name": "Halcyon", "note": "cause: burned ICE · what's gonna happen: trace"},
+    ]
+    assert "friends" not in old and "enemies" not in old
+    assert old["armor"]["body"]["sp_current"] == 7 and old["gear"][0]["qty"] == ""
+    assert old["weapons"][0]["mag"] == "" and old["cyberware"]["internal"]["slots"][0]["hl"] == 0
+    assert old["dm_notes"] == "" and old["leads"] == [] and old["deck"] == {"slots": 0, "programs": []}
+
+
+def test_dm_notes_hidden_from_players(app, store, dm, make_player):
+    p = make_player()
+    cid = p.post("/api/characters", json={}).json["id"]
+    p.patch(f"/api/characters/{cid}", json={"path": "handle", "value": "Kira"})
+    p.post("/api/me/finish-character", json={})
+    assert dm.patch(f"/api/characters/{cid}", json={"path": "dm_notes", "value": "Halcyon traced her"}).status_code == 200
+    assert dm.get(f"/api/characters/{cid}").json["dm_notes"] == "Halcyon traced her"
+    sheet = p.get(f"/api/characters/{cid}").json
+    assert "dm_notes" not in sheet
+    assert all("dm_notes" not in str(e) for e in p.get(f"/api/characters/{cid}/history").json)
+    assert p.patch(f"/api/characters/{cid}", json={"path": "dm_notes", "value": "x"}).status_code == 403
+    # a player's plain "undo last" skips the DM's note edit
+    r = p.post(f"/api/characters/{cid}/undo")
+    assert r.status_code == 200 and "dm_notes" not in r.json
+    assert dm.get(f"/api/characters/{cid}").json["dm_notes"] == "Halcyon traced her"
+    # derived humanity loss
+    dm.patch(f"/api/characters/{cid}", json={"changes": [
+        {"path": "cyberware.internal.slots.0.name", "value": "Grafted muscle"},
+        {"path": "cyberware.internal.slots.0.hl", "value": 7}]})
+    assert dm.get(f"/api/characters/{cid}").json["derived"]["humanity_loss"] == 7
