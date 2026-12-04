@@ -477,3 +477,39 @@ button.thumb-new { align-items: center; justify-content: center; color: var(--gr
 .dock-player .dock-text, .dock-player .dock-widths { border: none; min-height: 44px; }
 .dock-player .dock-text { border: 1px solid color-mix(in srgb, var(--muted) 33%, transparent); }
 .dock-swatch-own { display: block; width: 20px; height: 20px; outline: 2px solid var(--text); outline-offset: 2px; margin: 0 4px; }
+
+/* --- PDF import review (uncertain values) */
+.field.flagged, .vital.flagged { outline: 1px solid var(--yellow); outline-offset: 1px; }
+.sp-review {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin: 0 16px; padding: 6px 10px; border: 1px dashed var(--yellow); color: var(--yellow); font-size: 12px;
+}
+.sp-review-actions { display: flex; gap: 6px; }
+.sp-review button { font-size: 12px; padding: 4px 10px; min-height: 30px; border-color: color-mix(in srgb, var(--yellow) 50%, transparent); color: var(--yellow); }
+.tab-flag { color: var(--yellow); }
+
+/* --- FILL IN BY HAND wizard (components/sheet/SheetWizard.tsx) */
+.wizard { display: flex; flex-direction: column; gap: 12px; }
+.wizard-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.wizard-steps button {
+  font-size: 12px; letter-spacing: 1px; padding: 6px 10px; min-height: 34px; border-color: var(--line); color: var(--muted);
+}
+.wizard-steps button.done { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, transparent); }
+.wizard-steps button.on { background: var(--cyan); color: var(--bg); border-color: var(--cyan); }
+.wizard-n { font-family: var(--font-head); font-weight: 700; }
+.wizard-hint { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.wizard-body { max-height: 58vh; border: 1px solid var(--line); background: var(--panel); }
+.wizard-body .sp-body { padding: 14px 16px; }
+.wizard-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.wizard-blocked { text-align: right; }
+.wizard-ident { display: flex; gap: 12px; flex-wrap: wrap; }
+.wizard-field { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; letter-spacing: 1px; flex: 1; min-width: 200px; }
+.wizard-field .field { font-size: 16px; }
+.wizard-rank { flex: 0 0 90px; min-width: 90px; }
+.role-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
+.role-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px; min-height: 60px; text-align: left; border-color: var(--line); }
+.role-card.on { border-color: var(--cyan); background: color-mix(in srgb, var(--cyan) 10%, transparent); }
+.role-name { font-family: var(--font-head); font-weight: 700; letter-spacing: 2px; color: var(--text); }
+.role-card.on .role-name { color: var(--cyan); }
+.role-ability { font-size: 12px; color: var(--muted); }
+.screen-onboard .wizard .sheet-panel { max-height: 58vh; }

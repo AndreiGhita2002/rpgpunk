@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { Change } from '../../api'
 import type { Sheet } from '../../types'
 
@@ -14,6 +14,9 @@ export const num = (v: unknown) => {
   return Number.isFinite(n) ? n : 0
 }
 
+/** Sheet paths a PDF import wasn't sure about; every Field on one of them outlines itself. */
+export const FlagContext = createContext<Set<string>>(new Set())
+
 /** Text / number input bound to a sheet path; commits on blur or Enter. */
 export function Field({ path, sheet, commit, type = 'text', placeholder, className = '', label }: {
   path: string
@@ -26,6 +29,7 @@ export function Field({ path, sheet, commit, type = 'text', placeholder, classNa
 }) {
   const value = getPath(sheet, path)
   const shown = value ?? ''
+  const flagged = useContext(FlagContext).has(path)
   const [draft, setDraft] = useState(String(shown))
   const [focused, setFocused] = useState(false)
   useEffect(() => {
@@ -38,7 +42,9 @@ export function Field({ path, sheet, commit, type = 'text', placeholder, classNa
     if (next !== value && !(value == null && next === '')) commit([{ path, value: next }])
   }
   const common = {
-    className: `field field-${type} ${className}`,
+    className: `field field-${type} ${className}${flagged ? ' flagged' : ''}`,
+    'aria-invalid': flagged || undefined,
+    title: flagged ? 'read from the PDF — check this' : undefined,
     value: draft,
     placeholder,
     'aria-label': label ?? placeholder ?? path,
@@ -65,6 +71,7 @@ export function AutoText({ id, path, sheet, commit, rows = 6, label, readOnly }:
   readOnly?: boolean
 }) {
   const value = String(getPath(sheet, path) ?? '')
+  const flagged = useContext(FlagContext).has(path)
   const [draft, setDraft] = useState(value)
   const [dirty, setDirty] = useState(false)
   const timer = useRef<number | undefined>(undefined)
@@ -77,7 +84,7 @@ export function AutoText({ id, path, sheet, commit, rows = 6, label, readOnly }:
     if (text !== value) commit([{ path, value: text }])
   }
   return (
-    <textarea id={id} className="field field-textarea autotext" rows={rows} value={draft} aria-label={label} data-path={path}
+    <textarea id={id} className={`field field-textarea autotext${flagged ? ' flagged' : ''}`} rows={rows} value={draft} aria-label={label} data-path={path}
       readOnly={readOnly}
       onChange={(e) => {
         const t = e.target.value

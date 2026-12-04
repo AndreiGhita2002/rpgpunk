@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import type { Me, Rules, Sheet } from '../types'
 import SheetPanel from '../components/sheet/SheetPanel'
+import SheetWizard from '../components/sheet/SheetWizard'
 import { SlantButton } from '../theme/primitives'
 import OnboardShell from './OnboardShell'
 
@@ -14,7 +15,7 @@ function summarise(s: Sheet) {
   const cyber = Object.values(s.cyberware ?? {}).reduce(
     (n: number, sec: any) => n + (sec?.slots ?? []).filter((x: any) => x?.name).length, 0) // eslint-disable-line @typescript-eslint/no-explicit-any
   const weapons = (s.weapons ?? []).filter((w: { name?: string }) => w?.name).length
-  const armor = Object.values(s.armor ?? {}).filter((a: any) => a?.name).length // eslint-disable-line @typescript-eslint/no-explicit-any
+  const armor = Object.values(s.armor ?? {}).filter((a: any) => a?.name || Number(a?.sp) > 0).length // eslint-disable-line @typescript-eslint/no-explicit-any
   const lp = Array.isArray(s.lifepath)
     ? s.lifepath.filter((l: { answer?: string }) => l?.answer).length
     : Object.values(s.lifepath ?? {}).filter(Boolean).length
@@ -35,6 +36,7 @@ export default function CharacterCreate({ me, rules, onDone, onLogout }: {
   const [choice, setChoice] = useState<Choice>(null)
   const [fileName, setFileName] = useState('')
   const [editing, setEditing] = useState(false)
+  const [report, setReport] = useState<{ uncertain: number; flat: boolean } | null>(null)
   const [connected, setConnected] = useState(false)
   const [error, setError] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
@@ -51,8 +53,11 @@ export default function CharacterCreate({ me, rules, onDone, onLogout }: {
     if (!sheet) return
     setError('')
     setFileName(file.name)
+    setReport(null)
     try {
-      setSheet(await api.importPdf(sheet.id, file))
+      const r = await api.importPdf(sheet.id, file)
+      setSheet(r.sheet)
+      setReport({ uncertain: r.uncertain.length, flat: r.flat })
     } catch (e) {
       setFileName('')
       setError((e as Error).message)
@@ -83,12 +88,24 @@ export default function CharacterCreate({ me, rules, onDone, onLogout }: {
     )
   }
 
+  if (editing && sheet && choice === 'manual') {
+    return (
+      <OnboardShell title="▸ FILL IN BY HAND" wide footer={logout}>
+        {error && <div className="alert alert-error">✕ {error}</div>}
+        <SheetWizard me={me} rules={rules} sheet={sheet} onChange={setSheet} onFinish={() => finish()} onBack={() => setEditing(false)} />
+      </OnboardShell>
+    )
+  }
+
   if (editing && sheet) {
     return (
       <OnboardShell title="▸ CHARACTER SHEET" wide footer={logout}>
         <div className="create-header">
           <button className="link-btn" onClick={() => setEditing(false)}>‹ back</button>
-          <span className="hint">{sheet.handle ? 'changes save as you go' : 'give your character a handle to continue'}</span>
+          <span className="hint">
+            {!sheet.handle ? 'give your character a handle to continue'
+              : sheet.review?.length ? 'check the yellow outlines (tabs with a • have some), then DONE' : 'changes save as you go'}
+          </span>
           <SlantButton onClick={() => finish()} disabled={!sheet.handle}>DONE ▸</SlantButton>
         </div>
         {error && <div className="alert alert-error">✕ {error}</div>}
@@ -116,13 +133,23 @@ export default function CharacterCreate({ me, rules, onDone, onLogout }: {
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importPdf(f) }} />
       {choice === 'upload' && sum && (
         <div className="pdf-summary">
-          <div className="pdf-summary-head"><span>{fileName}</span><span className="ok">parsed ✓</span></div>
+          <div className="pdf-summary-head">
+            <span>{fileName}</span>
+            <span className={report?.flat ? 'warn' : 'ok'}>{report?.flat ? 'read from printed text ◐' : 'parsed ✓'}</span>
+          </div>
           <div className="pdf-summary-grid">
             <span>{sheet?.handle ? '✓' : '!'} handle, role</span><span>✓ {sum.stats} / 10 stats</span>
             <span>✓ {sum.skills} skills</span><span>✓ {sum.cyber} cyberware</span>
             <span>✓ {sum.weapons} weapons · {sum.armor} armor</span><span>✓ lifepath · {sum.lp} answered</span>
           </div>
-          <div className="hint">Next you'll see the sheet to check everything came across.</div>
+          {report?.flat && (
+            <div className="hint">This PDF has no form fields (it was printed or flattened), so we read the text off the page. Expect a few misreads.</div>
+          )}
+          <div className={report?.uncertain ? 'warn' : 'hint'}>
+            {report?.uncertain
+              ? `${report.uncertain} value${report.uncertain === 1 ? '' : 's'} we weren't sure about will be outlined in yellow — check those.`
+              : "Next you'll see the sheet to check everything came across."}
+          </div>
         </div>
       )}
       {choice === 'manual' && (

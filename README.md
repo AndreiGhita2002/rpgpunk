@@ -40,7 +40,16 @@ plus filled examples; git-ignored) and are skipped when it's missing.
 - **Rules data** (`rules.py`: stats, skills, roles, cyberware slots) is served at `/api/rules`; the sheet UI is
   rendered from it.
 - **PDF import** (`pdf_import.py`) maps the RTG fillable sheet's (messy) field names onto our schema.
-  The whole import is one undoable edit.
+  Flattened / printed copies (no form fields) work too: their text is placed into the blank sheet's field
+  boxes (`sheet_layout.json`, rebuilt with `backend/scripts/build_sheet_layout.py`) after fitting the
+  print's rotation, scale and offset. Values the import isn't sure about (non-numbers like "8/10", stats
+  out of range, humanity that doesn't match EMP, skills whose printed BASE disagrees, all free text from
+  flattened PDFs, filled boxes we don't map — those become custom lifepath rows) are returned as
+  `uncertain` and kept on the sheet as `review`; the sheet outlines them in yellow until edited or
+  "✓ LOOKS RIGHT". The whole import is one undoable edit.
+- **Character creation**: upload a PDF (then review it) or FILL IN BY HAND, a 7-step wizard
+  (`components/sheet/SheetWizard.tsx`: role, stats, skills, cyber, gear, lifepath, review) built from the
+  same sheet tabs.
 - **Every character is also a resource** (`type: "sheet"`) so the DM can drag it onto the board. Players can
   view (not edit) another character's sheet only while it's on the board (and not hidden).
 - **Board**: an 8000×8000 world with pan (drag empty space, space-drag or middle mouse) and zoom (wheel or
@@ -73,8 +82,8 @@ Everything has a class to hook into:
 | right drawer (log) | `.drawer-right.log-drawer` → `.log-entry.log-{chat,roll}`, `.log-hidden`, `.roll-crit.crit-{success,failure}` |
 | board | `.board.board-tool-{none,draw,grab,resize,rotate,delete}` (+ `.board-editing`, `.board-space`, `.board-panning`) → `.board-world` (`--inv` = 1/zoom), `.board-element-{map,image,gif,pdf,sheet,token-pc,token-enemy}.is-hidden.is-selected > .element-body`, `.hidden-tag`, `.resize-handle-{nw,ne,sw,se}`, `.map-frame > .map-head`, `.sheet-card > .sc-head, .sc-body`, `.board-strokes`; screen-space `.board-toolbar`, `.board-zoom` |
 | dock | `.dock.dock-dm` → `.dock-tabs .dock-tab.on`, `.dock-assets .thumb`, `.dock-row .dock-tool.active`, `.dock-inks .ink.on`, `.dock-widths`, `.dock-text`; `.dock.dock-player` (hex capsule, `--own` = your colour) |
-| sheet inputs | `.field.field-{text,number,textarea}`, `.stepper`, `.flagged` (uncertain import values), `.skill-row`, `.weapon-card`, `.person-tag.tag-{friend,enemy,romance}` |
-| onboarding | `.screen-onboard` → `.onboard-panel`, `.token-input`, `.token-cells`, `.swatch`, `.choice-card`, `.connected-bar` |
+| sheet inputs | `.field.field-{text,number,textarea}`, `.stepper`, `.flagged` (uncertain import values; `.sp-review` banner, `.tab-flag`), `.skill-row`, `.weapon-card`, `.person-tag.tag-{friend,enemy,romance}` |
+| onboarding | `.screen-onboard` → `.onboard-panel`, `.token-input`, `.token-cells`, `.swatch`, `.choice-card`, `.pdf-summary`, `.wizard` (`.wizard-steps`, `.role-card`, `.wizard-nav`), `.connected-bar` |
 | dialogs | `.crew-dialog` (`.crew-row`, `.crew-token`), `.profile-dialog` |
 
 Every sheet input also carries `data-path="stats.REF"` etc.

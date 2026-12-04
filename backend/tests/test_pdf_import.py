@@ -43,7 +43,10 @@ def test_import_roundtrip(player):
     r = player.post(f"/api/characters/{cid}/import-pdf",
                     data={"file": (io.BytesIO(pdf), "sheet.pdf")}, content_type="multipart/form-data")
     assert r.status_code == 200, r.json
-    c = r.json
+    # stats left blank on the PDF are flagged for the player to fill in
+    assert r.json["flat"] is False
+    assert set(r.json["uncertain"]) == {"stats.DEX", "stats.TECH", "stats.COOL", "stats.MOVE"}
+    c = r.json["sheet"]
     assert c["handle"] == "Silverhand" and c["role"] == "Rockerboy" and c["role_ability_rank"] == 4
     assert c["stats"]["REF"] == 8 and c["stats"]["EMP"] == 6 and c["stats"]["LUCK"] == 5
     assert c["skills"]["handgun"] == 6 and c["skills"]["pilot_air_vehicle"] == 2 and c["skills"]["concentration"] == 3
@@ -82,16 +85,53 @@ def test_example_sheet_imports(player):
     r = player.post(f"/api/characters/{cid}/import-pdf",
                     data={"file": (io.BytesIO(JARED.read_bytes()), "jared.pdf")}, content_type="multipart/form-data")
     assert r.status_code == 200, r.json
-    c = r.json
+    c = r.json["sheet"]
+    assert r.json["uncertain"] == [] and c["review"] == []
     assert c["handle"].startswith("Jared") and c["role"] == "Media"
     assert c["stats"]["WILL"] == 9 and c["stats"]["EMP"] == 6
     assert any(l["answer"] == "High Fashion" for l in c["lifepath"])
     assert [p["tag"] for p in c["people"]] == ["ROMANCE", "ROMANCE"]
 
 
+JACKALOPE = EXAMPLES / "Jackalope V1.pdf"
+
+
 @pytest.mark.skipif(not GIN.exists(), reason="example sheet not present")
-def test_flattened_example_gets_friendly_error(player):
+def test_flattened_sheet_is_read_from_its_text(player):
+    """Gin was printed to PDF (no form fields, rotated onto Letter paper)."""
     cid = player.post("/api/characters").json["id"]
     r = player.post(f"/api/characters/{cid}/import-pdf",
                     data={"file": (io.BytesIO(GIN.read_bytes()), "gin.pdf")}, content_type="multipart/form-data")
-    assert r.status_code == 400 and "fill the sheet in by hand" in r.json["error"]
+    assert r.status_code == 200, r.json
+    assert r.json["flat"] is True
+    c = r.json["sheet"]
+    assert c["handle"] == "Rat" and c["role"] == "Tech" and c["role_ability_rank"] == 4
+    assert c["stats"] == {"INT": 8, "REF": 7, "DEX": 5, "TECH": 8, "COOL": 5, "WILL": 5, "LUCK": 6, "MOVE": 7, "BODY": 6, "EMP": 5}
+    assert c["skills"]["stealth"] == 6 and c["skills"]["handgun"] == 5 and c["skills"]["cybertech"] == 5
+    assert c["weapons"][0]["name"] == "Light Melee Weapon" and c["armor"]["body"]["sp"] == 11
+    assert [x["name"] for x in c["cyberware"]["neural_link"]["slots"] if x["name"]] == ["Memory Chip", "Neuroport"]
+    # free text and implausible numbers are flagged for review, and kept on the sheet until checked
+    unc = r.json["uncertain"]
+    assert "humanity.max" in unc and any(u.startswith("lifepath.") for u in unc)
+    assert c["review"] == unc
+    # editing a flagged value clears its flag; "looks right" clears the rest
+    c = player.patch(f"/api/characters/{cid}", json={"changes": [{"path": "humanity.max", "value": 50}]}).json
+    assert "humanity.max" not in c["review"] and c["review"]
+    assert player.delete(f"/api/characters/{cid}/review").json["review"] == []
+
+
+@pytest.mark.skipif(not JACKALOPE.exists(), reason="example sheet not present")
+def test_flattened_quartz_sheet(player):
+    """Jackalope was flattened by macOS (page /Rotate 270, spaces dropped between words)."""
+    cid = player.post("/api/characters").json["id"]
+    r = player.post(f"/api/characters/{cid}/import-pdf",
+                    data={"file": (io.BytesIO(JACKALOPE.read_bytes()), "j.pdf")}, content_type="multipart/form-data")
+    assert r.status_code == 200, r.json
+    c = r.json["sheet"]
+    assert c["handle"] == "Jackalope" and c["role"] == "Medtech"
+    assert c["stats"]["BODY"] == 8 and c["stats"]["EMP"] == 8 and c["skills"]["paramedic"] == 6
+    assert c["weapons"][0]["name"] == "Heavy Melee Weapon"  # re-split, so flagged
+    assert "weapons.0.name" in r.json["uncertain"]
+    assert [p["name"] for p in c["people"]] == ["Andrae Chenault", "Jorden"]
+    # undoing the import drops its review flags too
+    assert player.post(f"/api/characters/{cid}/undo").json["review"] == []

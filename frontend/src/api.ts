@@ -1,5 +1,5 @@
 import type {
-  BoardElement, CharacterSummary, LogMessage, Me, Resource, Rules, Sheet, SheetEdit, Stroke, User,
+  BoardElement, CharacterSummary, ImportResult, LogMessage, Me, Resource, Rules, Sheet, SheetEdit, Stroke, User,
 } from './types'
 
 export class ApiError extends Error {
@@ -59,7 +59,8 @@ export const api = {
   createCharacter: (fields: { kind?: 'pc' | 'npc'; owner_id?: string; handle?: string } = {}) =>
     post<Sheet>('/api/characters', fields),
   editCharacter: (id: string, changes: Change[]) => patch<Sheet>(`/api/characters/${id}`, { changes }),
-  importPdf: (id: string, file: File) => request<Sheet>('POST', `/api/characters/${id}/import-pdf`, form(file)),
+  importPdf: (id: string, file: File) => request<ImportResult>('POST', `/api/characters/${id}/import-pdf`, form(file)),
+  clearReview: (id: string) => del<Sheet>(`/api/characters/${id}/review`),
   history: (id: string) => get<SheetEdit[]>(`/api/characters/${id}/history`),
   undo: (id: string, editId?: string) => post<Sheet>(`/api/characters/${id}/undo`, editId ? { edit_id: editId } : {}),
   deleteCharacter: (id: string) => del(`/api/characters/${id}`),

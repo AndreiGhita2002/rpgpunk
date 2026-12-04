@@ -1,15 +1,56 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../../api'
 import type { Rules, Sheet, SheetEdit, User } from '../../types'
 import { SegBar, timeHM } from '../../theme/primitives'
 import { RESOURCE_MIME } from '../Board'
-import { type Commit, Field, num, Stepper, usePending } from './fields'
+import { type Commit, Field, FlagContext, num, Stepper, usePending } from './fields'
 import { BioTab, CyberTab, type Ctx, GearTab, NotesTab, PortraitInput, type RollRequest, StatsTab } from './tabs'
 
 export type { RollRequest } from './tabs'
 
 const TABS = ['STATS', 'CYBER', 'GEAR', 'BIO', 'NOTES'] as const
-type Tab = (typeof TABS)[number]
+export type Tab = (typeof TABS)[number]
+
+/** Which tab a sheet path lives on (for the "needs a look" dots); null = the header. */
+export function tabOf(path: string): Tab | null {
+  const top = path.split('.')[0]
+  if (['stats', 'skills', 'multi_skills', 'luck_current', 'critical_injuries', 'addictions', 'death_save_penalty'].includes(top)) return 'STATS'
+  if (['cyberware', 'deck'].includes(top)) return 'CYBER'
+  if (['weapons', 'armor', 'gear', 'cash', 'ammunition', 'fashion', 'housing', 'rent', 'lifestyle'].includes(top)) return 'GEAR'
+  if (['lifepath', 'people', 'role_lifepath', 'aliases', 'backstory'].includes(top)) return 'BIO'
+  if (['notes', 'reputation', 'reputation_events', 'improvement_points', 'leads', 'extra', 'dm_notes'].includes(top)) return 'NOTES'
+  return null
+}
+
+/** Everything the sheet tabs need to read and edit a sheet; shared by SheetPanel and the wizard. */
+export function useSheetCtx({ sheet, rules, users, isDm, ed, onChange, onRoll, flagged, setError }: {
+  sheet: Sheet
+  rules: Rules
+  users: User[]
+  isDm: boolean
+  ed: boolean
+  onChange: (s: Sheet) => void
+  onRoll?: (r: RollRequest) => void
+  flagged: Set<string>
+  setError: (e: string) => void
+}) {
+  const commit: Commit = useCallback(async (changes) => {
+    setError('')
+    try {
+      onChange(await api.editCharacter(sheet.id, changes))
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }, [sheet.id, onChange, setError])
+  const pending = usePending(commit)
+  const owner = users.find((u) => u.id === sheet.owner_id)
+  const color = sheet.kind === 'npc' ? 'var(--magenta)' : owner?.color ?? 'var(--pink)'
+  const playerName = sheet.kind === 'npc' ? 'NPC' : owner?.name ?? ''
+  const ctx: Ctx = { sheet, rules, ed, canEdit: !!sheet.can_edit, isDm, commit, pending, roll: onRoll, color, playerName, flagged }
+  return ctx
+}
+
+const NO_FLAGS = new Set<string>()
 
 function fmt(v: unknown) {
   if (v == null || v === '') return '∅'
@@ -49,16 +90,11 @@ export default function SheetPanel({ sheet, rules, users, isDm, onChange, onRoll
   const [error, setError] = useState('')
   const [edits, setEdits] = useState<SheetEdit[]>([])
   const [historyOpen, setHistoryOpen] = useState(false)
-
-  const commit: Commit = useCallback(async (changes) => {
-    setError('')
-    try {
-      onChange(await api.editCharacter(sheet.id, changes))
-    } catch (e) {
-      setError((e as Error).message)
-    }
-  }, [sheet.id, onChange])
-  const pending = usePending(commit)
+  const reviewKey = (sheet.review ?? []).join('|')
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const flags = useMemo(() => flagged ?? (canEdit && sheet.review?.length ? new Set(sheet.review) : NO_FLAGS), [flagged, canEdit, reviewKey])
+  const ctx = useSheetCtx({ sheet, rules, users, isDm, ed, onChange, onRoll, flagged: flags, setError })
+  const { commit, pending, color, playerName } = ctx
 
   // the edit log (only for people who can edit this sheet)
   useEffect(() => {
@@ -74,10 +110,15 @@ export default function SheetPanel({ sheet, rules, users, isDm, onChange, onRoll
       setError((e as Error).message)
     }
   }
+  const clearReview = async () => {
+    setError('')
+    try {
+      onChange(await api.clearReview(sheet.id))
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
 
-  const owner = users.find((u) => u.id === sheet.owner_id)
-  const color = sheet.kind === 'npc' ? 'var(--magenta)' : owner?.color ?? 'var(--pink)'
-  const playerName = sheet.kind === 'npc' ? 'NPC' : owner?.name ?? ''
   const d = sheet.derived
   const hp = pending.value('hp_current', num(sheet.hp_current))
   const hum = pending.value('humanity.current', num(sheet.humanity?.current))
@@ -93,10 +134,11 @@ export default function SheetPanel({ sheet, rules, users, isDm, onChange, onRoll
     commit([{ path: 'role', value: role }, { path: 'role_ability', value: ability }])
   }
 
-  const ctx: Ctx = { sheet, rules, ed, canEdit, isDm, commit, pending, roll: onRoll, color, playerName, flagged }
   const last = edits[0]
+  const flaggedTabs = new Set([...flags].map(tabOf))
 
   return (
+    <FlagContext.Provider value={flags}>
     <div className={`sheet-panel sheet-${sheet.kind} ${ed ? 'sheet-editing' : ''}`} data-character-id={sheet.id}>
       <div className="sp-head">
         <div className="sp-portrait" style={{ borderColor: color, color }}>
@@ -136,7 +178,7 @@ export default function SheetPanel({ sheet, rules, users, isDm, onChange, onRoll
       </div>
 
       <div className="sp-vitals">
-        <div className="vital vital-hp">
+        <div className={`vital vital-hp${flags.has('hp_current') ? ' flagged' : ''}`}>
           <div className="vital-top">
             <span>HP</span>
             <span className="vital-num">
@@ -147,7 +189,7 @@ export default function SheetPanel({ sheet, rules, users, isDm, onChange, onRoll
           <SegBar value={hp} max={d.hp_max} color="var(--magenta)" />
           <div className={`vital-note ${hpBad ? 'bad' : 'warn'}`}>{hpNote}</div>
         </div>
-        <div className="vital vital-hum">
+        <div className={`vital vital-hum${flags.has('humanity.max') || flags.has('humanity.current') ? ' flagged' : ''}`}>
           <div className="vital-top">
             <span>HUMANITY</span>
             <span className="vital-num">
@@ -160,9 +202,21 @@ export default function SheetPanel({ sheet, rules, users, isDm, onChange, onRoll
         </div>
       </div>
 
+      {flags.size > 0 && !flagged && (
+        <div className="sp-review" role="status">
+          <span>⚠ {flags.size} value{flags.size === 1 ? '' : 's'} from the PDF need{flags.size === 1 ? 's' : ''} a look — outlined in yellow{ed ? '' : ' in edit mode'}</span>
+          <span className="sp-review-actions">
+            {!ed && <button onClick={() => setEditing(true)}>✎ CHECK</button>}
+            <button onClick={clearReview}>✓ LOOKS RIGHT</button>
+          </span>
+        </div>
+      )}
+
       <nav className="sp-tabs" aria-label="Sheet sections">
         {TABS.map((t) => (
-          <button key={t} className={tab === t ? 'active' : ''} aria-current={tab === t} onClick={() => setTab(t)}>{t}</button>
+          <button key={t} className={tab === t ? 'active' : ''} aria-current={tab === t} onClick={() => setTab(t)}>
+            {t}{flaggedTabs.has(t) && <span className="tab-flag" aria-label="(has values to check)"> •</span>}
+          </button>
         ))}
       </nav>
 
@@ -198,5 +252,6 @@ export default function SheetPanel({ sheet, rules, users, isDm, onChange, onRoll
         </div>
       ))}
     </div>
+    </FlagContext.Provider>
   )
 }

@@ -217,22 +217,50 @@ def edit_character(character_id: str):
     if not any(a["old"] != a["new"] or a.get("old_missing") for a in applied):
         return jsonify(_out(c))
     _record_edit(store, c, applied)
+    _clear_review(c, [a["path"] for a in applied])
+    return jsonify(_save_and_broadcast(store, c))
+
+
+def _clear_review(c: dict, paths: list[str]) -> None:
+    """Editing a value the import flagged (or a row containing it) counts as checking it."""
+    review = c.get("review")
+    if not review:
+        return
+
+    def touched(r: str) -> bool:
+        return any(r == p or r.startswith(p + ".") or p.startswith(r + ".") for p in paths)
+
+    c["review"] = [r for r in review if not touched(r)]
+
+
+@bp.delete("/characters/<character_id>/review")
+@login_required
+def clear_review(character_id: str):
+    """"Looks right": drop every outstanding import flag."""
+    store = get_store()
+    c = _load(character_id, edit=True)
+    c["review"] = []
     return jsonify(_save_and_broadcast(store, c))
 
 
 @bp.post("/characters/<character_id>/import-pdf")
 @login_required
 def import_character_pdf(character_id: str):
-    """Multipart upload ``file``: a filled RTG fillable character sheet. Recorded as one edit."""
+    """Multipart upload ``file``: a filled RTG character sheet, fillable or flattened.
+
+    Recorded as one (undoable) edit. Returns ``{sheet, uncertain, flat, values_read}``; the
+    uncertain paths are also kept on the sheet as ``review`` until edited or cleared.
+    """
     store = get_store()
     c = _load(character_id, edit=True)
     f = request.files.get("file")
     if not f:
         abort(400, "upload the PDF as form field 'file'")
     try:
-        imported = import_pdf(f.read())
+        result = import_pdf(f.read())
     except PdfImportError as e:
         abort(400, str(e))
+    imported = result.sheet
     # Keep anything the PDF can't carry (portrait, DM extras, notes kept only here).
     for key in ("image", "extra", "dm_notes", "backstory", "leads", "deck"):
         if key in c:
@@ -247,7 +275,13 @@ def import_character_pdf(character_id: str):
     applied = model.apply_changes(c, changes) if changes else []
     if applied:
         _record_edit(store, c, applied, source="pdf")
-    return jsonify(_save_and_broadcast(store, c))
+    c["review"] = result.uncertain
+    return jsonify(
+        sheet=_save_and_broadcast(store, c),
+        uncertain=result.uncertain,
+        flat=result.flat,
+        values_read=result.values_read,
+    )
 
 
 @bp.get("/characters/<character_id>/history")
@@ -302,6 +336,10 @@ def undo(character_id: str):
         abort(409, f"can't undo: {e}")
     store.sheet_edits.update(target["id"], {"undone": True})
     _record_edit(store, c, applied, source="undo", undo_of=target["id"])
+    if target.get("source") == "pdf":
+        c["review"] = []  # the import's doubts went with it
+    else:
+        _clear_review(c, [a["path"] for a in applied])
     return jsonify(_save_and_broadcast(store, c))
 
 

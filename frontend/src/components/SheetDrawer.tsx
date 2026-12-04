@@ -111,9 +111,9 @@ function PdfImport({ sheet, onDone }: { sheet: Sheet; onDone: (s: Sheet) => void
         onChange={async (e) => {
           const f = e.target.files?.[0]
           e.target.value = ''
-          if (!f || !confirm('Overwrite this sheet with the PDF? (undoable)')) return
+          if (!f || !confirm('Overwrite this sheet with the PDF? (undoable — anything uncertain gets outlined for checking)')) return
           try {
-            onDone(await api.importPdf(sheet.id, f))
+            onDone((await api.importPdf(sheet.id, f)).sheet)
           } catch (err) {
             setError((err as Error).message)
             alert((err as Error).message)

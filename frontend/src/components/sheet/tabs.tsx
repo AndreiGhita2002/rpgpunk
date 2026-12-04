@@ -26,6 +26,8 @@ export interface Ctx {
   playerName: string
   /** paths to outline (uncertain PDF import values) */
   flagged?: Set<string>
+  /** STATS tab split in two (the hand-fill wizard shows stats and skills as separate steps) */
+  part?: 'stats' | 'skills'
 }
 
 const flag = (c: Ctx, path: string) => (c.flagged?.has(path) ? ' flagged' : '')
@@ -42,7 +44,7 @@ export function StatsTab(c: Ctx) {
 
   return (
     <>
-      <div className="stat-grid">
+      {c.part !== 'skills' && <div className="stat-grid">
         {rules.stats.map((k) => {
           const path = `stats.${k}`
           const v = pending.value(path, num(sheet.stats?.[k]))
@@ -68,10 +70,10 @@ export function StatsTab(c: Ctx) {
             </div>
           )
         })}
-      </div>
-      {roll && <div className="hint">tap a stat, skill or weapon to roll 1d10 + it</div>}
+      </div>}
+      {roll && c.part !== 'skills' && <div className="hint">tap a stat, skill or weapon to roll 1d10 + it</div>}
 
-      <div>
+      {c.part !== 'stats' && <div>
         <SectionRule title="SKILLS" right={!ed && (
           <button className="link-btn" onClick={() => setShowAll((x) => !x)}>
             {skills.length} of {rules.skills.length} · {showAll ? 'only mine ▴' : 'show all ▾'}
@@ -105,9 +107,9 @@ export function StatsTab(c: Ctx) {
           )
         })}
         <MultiSkills {...c} />
-      </div>
+      </div>}
 
-      <div>
+      {!c.part && <div>
         <SectionRule title="CONDITION" />
         <div className="kv-grid">
           <span className="muted">death save</span>
@@ -119,7 +121,7 @@ export function StatsTab(c: Ctx) {
           {ed ? <Field path="addictions" sheet={sheet} commit={c.commit} /> : <span>{sheet.addictions || '—'}</span>}
           {d.armor_penalty > 0 && <><span className="muted">armor penalty</span><span className="warn">−{d.armor_penalty} REF · DEX · MOVE</span></>}
         </div>
-      </div>
+      </div>}
     </>
   )
 }

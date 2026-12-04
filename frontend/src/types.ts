@@ -67,6 +67,16 @@ export type Sheet = Record<string, any> & {
   role: string
   derived: Derived
   can_edit?: boolean
+  /** paths a PDF import wasn't sure about; cleared by editing them or "looks right" */
+  review?: string[]
+}
+
+export interface ImportResult {
+  sheet: Sheet
+  uncertain: string[]
+  /** read from a flattened (printed) PDF's text rather than its form fields */
+  flat: boolean
+  values_read: number
 }
 
 export interface CharacterSummary {
