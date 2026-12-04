@@ -59,9 +59,9 @@ def create_app(config: dict | None = None) -> Flask:
 
     ensure_all_pc_tokens(app.extensions["rpgpunk_store"])
 
-    from .api import board, characters, log, misc, resources, users
+    from .api import board, characters, log, maps, misc, resources, users
 
-    for bp in (users.bp, characters.bp, resources.bp, board.bp, log.bp, misc.bp):
+    for bp in (users.bp, characters.bp, resources.bp, maps.bp, board.bp, log.bp, misc.bp):
         app.register_blueprint(bp, url_prefix="/api")
 
     @app.errorhandler(HTTPException)

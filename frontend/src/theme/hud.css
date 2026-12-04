@@ -518,3 +518,91 @@ button.thumb-new { align-items: center; justify-content: center; color: var(--gr
 .role-card.on .role-name { color: var(--cyan); }
 .role-ability { font-size: 12px; color: var(--muted); }
 .screen-onboard .wizard .sheet-panel { max-height: 58vh; }
+
+/* --- board grid + grid maps (map-maker design doc, BoardSnap artboard) */
+/* the board's 32px grid: dots on the intersections, faint lines when "board grid" is on */
+.board-world { background-size: 32px 32px; background-position: -16px -16px; }
+.board-grid-on .board-world {
+  background-image:
+    radial-gradient(var(--line) 1.2px, transparent 1.2px),
+    linear-gradient(#ffffff0a 1px, transparent 1px),
+    linear-gradient(90deg, #ffffff0a 1px, transparent 1px);
+  background-size: 32px 32px; background-position: -16px -16px, 0 0, 0 0;
+}
+.gridmap { font-family: var(--font-body); }
+.gridmap-ground { fill: #0d0c16; }
+.gridmap-grid { stroke: var(--cyan); stroke-opacity: 0.13; stroke-width: 1; }
+.gridmap-image-placeholder { fill: color-mix(in srgb, var(--cyan) 12%, transparent); stroke: color-mix(in srgb, var(--cyan) 50%, transparent); }
+.gridmap-image-name { fill: var(--cyan); font-size: 10px; }
+.board-element-gridmap { box-shadow: 0 0 0 1px var(--cyan); }
+.board-element-gridmap.is-dragging { opacity: 0.85; }
+.gridmap-head {
+  height: 22px; box-sizing: border-box; padding: 3px 8px; font-size: 12px; color: var(--cyan);
+  background: color-mix(in srgb, var(--cyan) 13%, var(--bg)); border: 1px solid var(--cyan); border-bottom: none;
+}
+.map-ghost { border: 2px dashed var(--cyan); background: color-mix(in srgb, var(--cyan) 5%, transparent); }
+.cell-ghost { border: 2px solid var(--yellow); background: color-mix(in srgb, var(--yellow) 12%, transparent); }
+.board-element.is-dragging .token { filter: drop-shadow(0 0 6px var(--glow)); }
+.topbar-toggle { font-size: 13px; color: var(--muted); border: 1px solid var(--line); padding: 6px 10px; min-height: 36px; box-sizing: border-box; }
+.topbar-toggle.on { color: var(--text); border-color: var(--cyan); }
+.topbar-toggle input { margin: 0; }
+.mapmaker-btn { background: none; color: var(--yellow); border: 1px solid var(--yellow); padding: 8px 12px; min-height: 36px; font-family: var(--font-head); font-weight: 700; letter-spacing: 1px; }
+
+/* --- map maker (MapMaker artboard) */
+.screen-mapmaker { background: var(--bg); }
+.mm-title { color: var(--cyan); }
+.mm-status { font-size: 13px; }
+.mm-saved { color: var(--green); }
+.mm-unsaved { color: var(--yellow); }
+.mm-back { min-height: 36px; padding: 8px 12px; }
+.mm-leave-bar { padding: 8px 20px; background: var(--yellow); color: var(--bg); font-family: var(--font-head); font-weight: 700; letter-spacing: 1px; }
+.mm-leave-bar button { color: var(--bg); border-color: color-mix(in srgb, var(--bg) 40%, transparent); font-family: inherit; font-weight: 700; }
+.mm-tools { background: var(--panel); border-right: 3px double var(--yellow); }
+.mm-modes { border-bottom: 1px solid color-mix(in srgb, var(--yellow) 33%, transparent); }
+.mm-mode { border: none; border-right: 1px solid color-mix(in srgb, var(--yellow) 20%, transparent); padding: 8px 0; min-height: 56px; }
+.mm-mode:last-child { border-right: none; }
+.mm-mode.on { background: var(--yellow); color: var(--bg); }
+.mm-mode-glyph { font-size: 17px; }
+.mm-mode-label { font-size: 10px; letter-spacing: 1px; }
+.mm-palette { padding: 14px 16px; }
+.mm-palette .hint { line-height: 1.45; margin: 0; }
+.mm-pick { padding: 6px 8px; min-height: 40px; background: var(--cell); border: 1px solid var(--line); font-size: 12px; }
+.mm-pick.on { background: color-mix(in srgb, var(--yellow) 8%, transparent); border-color: var(--yellow); }
+.mm-floor-sw { border: 1px solid; font-size: 14px; }
+.mm-prop-sw { font-size: 18px; }
+.mm-asset-thumb { border: 1px dashed var(--line); background: var(--bg); }
+.mm-upload { color: var(--green); font-size: 12px; }
+.mm-check { padding: 8px 10px; min-height: 36px; border: 1px solid var(--line); }
+.mm-check.on { border-color: var(--cyan); }
+.mm-check-erase.on { border-color: var(--magenta); background: color-mix(in srgb, var(--magenta) 8%, transparent); }
+.mm-selected { border: 1px solid var(--yellow); padding: 10px; }
+.mm-selected-head { color: var(--yellow); font-size: 12px; letter-spacing: 1px; }
+.mm-opacity button { font-size: 12px; min-height: 28px; padding: 0; }
+.mm-opacity button.on { background: var(--yellow); color: var(--bg); border-color: var(--yellow); }
+.mm-inks .ink { width: 30px; height: 30px; padding: 0; border: none; }
+.mm-inks .ink.on { outline: 2px solid var(--text); outline-offset: 2px; }
+.mm-hex input { width: 100px; text-transform: uppercase; }
+.mm-undo { border-top: 1px solid color-mix(in srgb, var(--yellow) 33%, transparent); padding: 10px 16px; }
+.mm-undo button { min-height: 34px; }
+.mm-main { background-color: var(--board); background-image: radial-gradient(#1c1830 1px, transparent 1px); background-size: 24px 24px; }
+.mm-canvas { box-shadow: 0 0 0 1px color-mix(in srgb, var(--cyan) 40%, transparent), 0 0 0 5px var(--bg), 0 0 0 6px color-mix(in srgb, var(--cyan) 20%, transparent); }
+.mm-hover-cell { fill: none; stroke-width: 2; }
+.mm-hover-edge { filter: drop-shadow(0 0 3px currentColor); }
+.mm-sel-box { fill: none; stroke: var(--yellow); stroke-width: 1; stroke-dasharray: 4 3; }
+.mm-draft { fill: color-mix(in srgb, var(--cyan) 10%, transparent); stroke: var(--cyan); stroke-width: 2; stroke-dasharray: 6 4; }
+.mm-loading { color: var(--dim); background: #0d0c16; }
+.mm-statusbar { border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 80%, transparent); padding: 0 16px; color: var(--muted); font-size: 13px; }
+.mm-mode-name { color: var(--yellow); }
+.mm-settings { background: var(--panel); border-left: 3px double var(--cyan); padding: 14px 16px; }
+.mm-label { color: var(--magenta); }
+.mm-field input { font-size: 15px; padding: 8px 10px; }
+.mm-dim button { width: 28px; height: 30px; min-height: 0; padding: 0; border-color: color-mix(in srgb, var(--cyan) 33%, transparent); color: var(--cyan); }
+.mm-dim-val { font-family: var(--font-head); font-weight: 700; color: var(--cyan); font-size: 16px; }
+.mm-anchor-grid button { width: 22px; height: 22px; min-height: 0; padding: 0; border-color: color-mix(in srgb, var(--cyan) 33%, transparent); }
+.mm-anchor-grid button.on { background: var(--cyan); border-color: var(--cyan); }
+.mm-size .hint { margin: 0; line-height: 1.4; }
+.mm-layer { padding: 6px 10px; min-height: 32px; background: var(--cell); border-color: var(--line); color: var(--dim); }
+.mm-layer.on { color: var(--text); border-color: color-mix(in srgb, var(--cyan) 33%, transparent); }
+.mm-save { background: var(--yellow); }
+.mm-place { color: var(--cyan); border: 1px solid var(--cyan); padding: 10px; font-family: var(--font-head); font-weight: 700; letter-spacing: 2px; }
+.mm-clear { color: var(--magenta); border: 1px dashed color-mix(in srgb, var(--magenta) 55%, transparent); font-size: 12px; }

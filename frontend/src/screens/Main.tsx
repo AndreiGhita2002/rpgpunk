@@ -1,7 +1,7 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError } from '../api'
 import { useSocket } from '../socket'
-import type { BoardElement, CharacterSummary, LogMessage, Me, Resource, Rules, Stroke, User } from '../types'
+import type { BoardElement, BoardSettings, CharacterSummary, LogMessage, Me, Resource, Rules, Stroke, User } from '../types'
 import Board, { type BoardPreview, type Tool } from '../components/Board'
 import Dock from '../components/Dock'
 import SheetDrawer from '../components/SheetDrawer'
@@ -9,6 +9,9 @@ import LogDrawer from '../components/LogDrawer'
 import CrewDialog from '../components/CrewDialog'
 import { DoubleFrame, Wordmark } from '../theme/primitives'
 import { ProfileForm } from './ProfileSetup'
+import MapMaker from './MapMaker'
+
+const GRID_KEY = 'rpgpunk.boardGrid'
 
 /**
  * Main layout: board in the centre, sheet drawer (left), game log drawer (right), dock (bottom).
@@ -38,6 +41,17 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   const [adminOpen, setAdminOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [sheetId, setSheetId] = useState<string | null>(me.character_id)
+  const [settings, setSettings] = useState<BoardSettings>({ snap_tokens: true })
+  // DM: the map maker, full screen (id null = a new map); a map to drop on the board once we're back
+  const [mapMaker, setMapMaker] = useState<{ id: string | null } | null>(null)
+  const [pendingPlace, setPendingPlace] = useState<Resource | null>(null)
+  // board grid lines: a personal view setting (snapping applies either way)
+  const [showGrid, setShowGrid] = useState(() => {
+    try { return localStorage.getItem(GRID_KEY) !== '0' } catch { return true }
+  })
+  useEffect(() => {
+    try { localStorage.setItem(GRID_KEY, showGrid ? '1' : '0') } catch { /* ignore */ }
+  }, [showGrid])
 
   const loadCharacters = useCallback(() => api.characters().then(setCharacters), [])
   const loadResources = useCallback(() => {
@@ -51,6 +65,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
     api.board().then((b) => {
       setElements(b.elements)
       setStrokes(b.strokes)
+      setSettings(b.settings)
     })
     api.log().then(setLog)
   }, [loadCharacters, loadResources])
@@ -78,6 +93,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
       // another DM dragging: live geometry, the real update follows on drop
       'board:preview': ({ id, ...geo }: BoardPreview) => setElements((els) => els.map((el) => (el.id === id ? { ...el, ...geo } : el))),
       'board:strokes:cleared': () => setStrokes([]),
+      'board:settings': setSettings,
       'character:updated': ({ id, summary }: { id: string; summary: CharacterSummary }) => {
         bump(id)
         setCharacters((cs) => cs.map((c) => (c.id === id ? summary : c)))
@@ -118,6 +134,21 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
     setSheetOpen(true)
   }
 
+  if (mapMaker && me.is_dm) {
+    return (
+      <MapMaker
+        key={mapMaker.id ?? 'new'}
+        resourceId={mapMaker.id}
+        resources={resources}
+        onClose={() => setMapMaker(null)}
+        onPlace={(r) => {
+          setPendingPlace(r)
+          setMapMaker(null)
+        }}
+      />
+    )
+  }
+
   return (
     <div className={`screen screen-main ${me.is_dm ? 'is-dm' : 'is-player'}`}>
       <header className="topbar">
@@ -135,7 +166,19 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
             ))}
           </span>
           <button className="topbar-me" onClick={() => setProfileOpen(true)} style={{ color: me.color }}>◈ {me.name}</button>
-          {me.is_dm && <button className="crew-btn" onClick={() => setAdminOpen(true)}>CREW &amp; TOKENS</button>}
+          {me.is_dm && (
+            <>
+              <label className={`topbar-toggle ${showGrid ? 'on' : ''}`} title="show the board grid (snapping applies either way)">
+                <input type="checkbox" checked={showGrid} onChange={(e) => setShowGrid(e.target.checked)} /> board grid
+              </label>
+              <label className={`topbar-toggle ${settings.snap_tokens ? 'on' : ''}`} title="tokens dropped on a map land in the centre of a cell (for everyone)">
+                <input type="checkbox" checked={settings.snap_tokens}
+                  onChange={(e) => api.boardSettings({ snap_tokens: e.target.checked }).then(setSettings)} /> snap tokens to map
+              </label>
+              <button className="mapmaker-btn" onClick={() => setMapMaker({ id: null })}>MAP MAKER</button>
+              <button className="crew-btn" onClick={() => setAdminOpen(true)}>CREW &amp; TOKENS</button>
+            </>
+          )}
           <button className="link-btn" onClick={onLogout}>log out</button>
         </div>
       </header>
@@ -172,6 +215,11 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
             setElements={setElements}
             onOpenSheet={openSheet}
             emitPreview={(p) => emit('board:preview', p)}
+            showGrid={showGrid}
+            snapTokens={settings.snap_tokens}
+            pendingPlace={pendingPlace}
+            onPlaced={() => setPendingPlace(null)}
+            onEditMap={(id) => setMapMaker({ id })}
           />
           <Dock
             me={me}
@@ -188,6 +236,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
             elements={elements}
             strokes={strokes}
             onOpenSheet={openSheet}
+            onEditMap={(id) => setMapMaker({ id })}
           />
         </div>
         <button className="drawer-tab drawer-tab-right" onClick={() => setLogOpen((o) => !o)} aria-expanded={logOpen}

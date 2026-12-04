@@ -1,6 +1,7 @@
 import type {
-  BoardElement, CharacterSummary, ImportResult, LogMessage, Me, Resource, Rules, Sheet, SheetEdit, Stroke, User,
+  BoardElement, BoardSettings, CharacterSummary, ImportResult, LogMessage, Me, Resource, Rules, Sheet, SheetEdit, Stroke, User,
 } from './types'
+import type { GridMap } from './map/grid'
 
 export class ApiError extends Error {
   status: number
@@ -27,6 +28,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 const get = <T,>(url: string) => request<T>('GET', url)
 const post = <T,>(url: string, body?: unknown) => request<T>('POST', url, body ?? {})
 const patch = <T,>(url: string, body: unknown) => request<T>('PATCH', url, body)
+const put = <T,>(url: string, body: unknown) => request<T>('PUT', url, body)
 const del = <T,>(url: string) => request<T>('DELETE', url)
 
 function form(file: File, extra: Record<string, string> = {}) {
@@ -75,8 +77,14 @@ export const api = {
   setResourceMap: (id: string, map: boolean) => patch<Resource>(`/api/resources/${id}`, { map }),
   deleteResource: (id: string) => del(`/api/resources/${id}`),
 
+  // grid maps (map maker, DM only)
+  map: (id: string) => get<Resource>(`/api/maps/${id}`),
+  createMap: (name: string, grid: GridMap) => post<Resource>('/api/maps', { name, grid }),
+  saveMap: (id: string, name: string, grid: GridMap) => put<Resource>(`/api/maps/${id}`, { name, grid }),
+
   // board
-  board: () => get<{ elements: BoardElement[]; strokes: Stroke[] }>('/api/board'),
+  board: () => get<{ elements: BoardElement[]; strokes: Stroke[]; settings: BoardSettings }>('/api/board'),
+  boardSettings: (fields: Partial<BoardSettings>) => patch<BoardSettings>('/api/board/settings', fields),
   placeElement: (resource_id: string, x: number, y: number) =>
     post<BoardElement>('/api/board/elements', { resource_id, x, y }),
   placeToken: (token: { kind: 'pc' | 'enemy'; user_id?: string; label?: string }, x: number, y: number) =>

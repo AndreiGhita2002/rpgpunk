@@ -91,7 +91,9 @@ export interface CharacterSummary {
   draft?: boolean
 }
 
-export type ResourceType = 'image' | 'gif' | 'pdf' | 'video' | 'audio' | 'text' | 'sheet'
+import type { GridMap } from './map/grid'
+
+export type ResourceType = 'image' | 'gif' | 'pdf' | 'video' | 'audio' | 'text' | 'sheet' | 'gridmap'
 
 export interface Resource {
   id: string
@@ -101,8 +103,10 @@ export interface Resource {
   mime?: string
   character_id?: string
   tray: boolean
-  /** images shown in the cyan MAP frame, listed under MAPS in the tray */
+  /** images shown in the cyan MAP frame, listed under MAPS in the tray (grid maps too) */
   map?: boolean
+  /** gridmap: the map made in the map maker */
+  grid?: GridMap
 }
 
 export interface BoardToken {
@@ -130,6 +134,13 @@ export interface BoardElement {
   rotation: number
   /** PDFs: 1-based page shown to everyone (DM flips it) */
   page?: number
+  /** tokens: the grid map cell they belong to (map_id is the map's element id); null = free */
+  on_map?: { map_id: string; c: number; r: number } | null
+}
+
+export interface BoardSettings {
+  /** tokens dropped on a grid map snap to the centre of a cell */
+  snap_tokens: boolean
 }
 
 export interface Stroke {

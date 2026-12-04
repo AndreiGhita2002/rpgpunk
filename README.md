@@ -67,6 +67,16 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   moves one place and renumbers the stack. Keys (board or dock focused, never while typing): D draw,
   G grab, R resize (Shift keeps the shape), T rotate, X delete tool / delete selection, ] [ forward/back
   (Shift: to front/back), H hide, Esc deselect then drop the tool.
+- **Grid maps / map maker** (DM only; `api/maps.py`, `screens/MapMaker.tsx`, `map/`): MAP MAKER in the DM top bar opens a
+  full-screen editor; a map is a `gridmap` resource (`map: true`, in the MAPS tab) whose `grid` holds `cols`×`rows`
+  cells of 32 px (= 2 m = one board cell): `tiles` / `props` keyed `"c,r"`, `edges` keyed `"h:c:r"` / `"v:c:r"`
+  (top / left line of cell c,r), free `images` (library image ids) and `strokes`. Undo is client-side (100 steps);
+  SAVE TO ASSETS is `POST /api/maps` then `PUT /api/maps/<id>`, which also resizes placed copies (top-left kept).
+  On the board a grid map always snaps to the 32 px grid and can't be stretched or rotated; dragging one shows a
+  dashed landing outline. Tokens dropped over a map (server-side, topmost visible map) snap to a cell centre and
+  get `on_map: {map_id, c, r}` (`map_id` = the map's element id); they ride along when the map moves and are freed
+  when it's deleted, shrunk away or snapping is off (`PATCH /api/board/settings {snap_tokens}`, shared). Tokens are
+  32 px now (older ones keep their size). "board grid" in the top bar is a personal view toggle.
 - **Dice** are rolled server-side. `/api/log/roll` takes standard notation (`2d6+1`); `/api/log/check` does a
   Cyberpunk check from a sheet (1d10 + STAT + skill, crit on 10/1, −2 when Seriously Wounded). DM rolls can be
   hidden: players see "made a hidden roll".
@@ -92,6 +102,8 @@ Everything has a class to hook into:
 | dock | `.dock.dock-dm` → `.dock-tabs .dock-tab.on`, `.dock-assets .thumb`, `.dock-row .dock-tool.active`, `.dock-inks .ink.on`, `.dock-widths`, `.dock-text`; `.dock.dock-player` (hex capsule, `--own` = your colour) |
 | sheet inputs | `.field.field-{text,number,textarea}`, `.stepper`, `.flagged` (uncertain import values; `.sp-review` banner, `.tab-flag`), `.skill-row`, `.weapon-card`, `.person-tag.tag-{friend,enemy,romance}` |
 | onboarding | `.screen-onboard` → `.onboard-panel`, `.token-input`, `.token-cells`, `.swatch`, `.choice-card`, `.pdf-summary`, `.wizard` (`.wizard-steps`, `.role-card`, `.wizard-nav`), `.connected-bar` |
+| map maker | `.screen-mapmaker` → `.mm-topbar`, `.mm-leave-bar`, `.mm-tools` (`.mm-mode.on`, `.mm-palette`, `.mm-pick.on`, `.mm-undo`), `.mm-main` (`.mm-canvas.mm-mode-{tile,image,edge,draw,erase}`, `.mm-statusbar`), `.mm-settings` (`.mm-dim`, `.mm-anchor-grid`, `.mm-layer.on`, `.mm-save`, `.mm-place`, `.mm-clear`) |
+| grid maps | `svg.gridmap` (`.gridmap-ground`, `.gridmap-grid`, `.gridmap-image-placeholder`), on the board `.board-element-gridmap.is-dragging` + `.gridmap-head`, `.map-ghost`, `.cell-ghost`; `.board-grid-on`; top bar `.topbar-toggle.on`, `.mapmaker-btn` |
 | dialogs | `.crew-dialog` (`.crew-row`, `.crew-token`), `.profile-dialog` |
 
 Every sheet input also carries `data-path="stats.REF"` etc.

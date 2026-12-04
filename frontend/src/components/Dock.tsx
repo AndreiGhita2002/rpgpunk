@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../api'
 import type { BoardElement, CharacterSummary, Me, Resource, Stroke, User } from '../types'
 import { RESOURCE_MIME, TOKEN_MIME, type Tool } from './Board'
+import GridMapView from '../map/GridMapView'
 
 interface Props {
   me: Me
@@ -18,6 +19,8 @@ interface Props {
   elements: BoardElement[]
   strokes: Stroke[]
   onOpenSheet: (characterId: string) => void
+  /** open a grid map in the map maker */
+  onEditMap: (resourceId: string) => void
 }
 
 const WIDTHS = [2, 4, 8, 16]
@@ -180,14 +183,21 @@ function DmDock(p: Props) {
               ? ch?.kind === 'pc' ? [ch.draft ? 'PC · DRAFT' : 'PC', owner?.color ?? 'var(--pink)'] : ['NPC', 'var(--magenta)']
               : KIND[r.type] ?? [r.type.toUpperCase(), 'var(--muted)']
             return (
-              <Thumb key={r.id} kind={kind} color={color} name={r.name} image={r.type === 'image' || r.type === 'gif' ? r.url : undefined}
+              <Thumb key={r.id} kind={r.grid ? `MAP · ${r.grid.cols}×${r.grid.rows}` : kind} color={color} name={r.name} image={r.type === 'image' || r.type === 'gif' ? r.url : undefined}
+                preview={r.grid && <GridMapView map={r.grid} className="thumb-map" />}
                 title={ch?.draft
                   ? `${r.name}: still being created by ${owner?.name ?? 'its player'} — double-click to open; it can go on the board once they're done`
                   : `${r.name}: drag onto the board${r.type === 'sheet' ? ', double-click to open' : ''}`}
                 onDragStart={(e) => (ch?.draft ? e.preventDefault() : e.dataTransfer.setData(RESOURCE_MIME, r.id))}
-                onOpen={r.type === 'sheet' ? () => p.onOpenSheet(r.character_id!) : undefined}>
+                onOpen={r.type === 'sheet' ? () => p.onOpenSheet(r.character_id!) : r.type === 'gridmap' ? () => p.onEditMap(r.id) : undefined}>
                 {r.type === 'sheet' ? (
                   <button aria-label={`Open ${r.name}`} title="open sheet" onClick={() => p.onOpenSheet(r.character_id!)}>✎</button>
+                ) : r.type === 'gridmap' ? (
+                  <>
+                    <button aria-label={`Edit map ${r.name}`} title="edit map" onClick={() => p.onEditMap(r.id)}>✎</button>
+                    <button className="danger" aria-label={`Delete ${r.name}`} title="delete from the tray (and the board)"
+                      onClick={() => confirm(`Delete ${r.name} from the tray and the board?`) && api.deleteResource(r.id)}>✕</button>
+                  </>
                 ) : (
                   <>
                     <button aria-label={`Rename ${r.name}`} title="rename" onClick={() => { const n = prompt('Rename', r.name); if (n) api.renameResource(r.id, n) }}>✎</button>
@@ -205,7 +215,7 @@ function DmDock(p: Props) {
           {tab === 'NPCS' && <button className="thumb thumb-new" onClick={newNpc}>+ NPC</button>}
           {!items.length && tab !== 'NPCS' && tab !== 'PCS' && (
             <span className="hint dock-empty">
-              {tab === 'MAPS' ? 'no maps yet — ⇪ upload an image to use as a map' : tab === 'DOCS' ? 'no documents yet — ⇪ upload a PDF' : 'no media yet — ⇪ upload images, gifs, video or audio'}
+              {tab === 'MAPS' ? 'no maps yet — build one in MAP MAKER, or ⇪ upload an image to use as a map' : tab === 'DOCS' ? 'no documents yet — ⇪ upload a PDF' : 'no media yet — ⇪ upload images, gifs, video or audio'}
             </span>
           )}
         </div>
@@ -240,11 +250,12 @@ function DmDock(p: Props) {
   )
 }
 
-function Thumb({ kind, color, name, image, title, onDragStart, onOpen, children }: {
+function Thumb({ kind, color, name, image, preview, title, onDragStart, onOpen, children }: {
   kind: string
   color: string
   name: string
   image?: string
+  preview?: React.ReactNode
   title: string
   onDragStart: (e: React.DragEvent) => void
   onOpen?: () => void
@@ -255,6 +266,7 @@ function Thumb({ kind, color, name, image, title, onDragStart, onOpen, children 
       onDragStart={(e) => { e.dataTransfer.effectAllowed = 'copy'; onDragStart(e) }}
       onDoubleClick={onOpen}>
       {image && <img className="thumb-img" src={image} alt="" draggable={false} />}
+      {preview}
       <span className="thumb-kind" style={{ color }}>{kind}</span>
       <span className="thumb-name">{name}</span>
       {children && <span className="thumb-actions">{children}</span>}

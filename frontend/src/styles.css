@@ -113,3 +113,61 @@ html, body, #root { margin: 0; height: 100%; }
 .modal-backdrop { position: fixed; inset: 0; background: #0008; display: flex; align-items: center; justify-content: center; z-index: 200000; }
 .modal { padding: 12px; max-height: 90vh; overflow: auto; min-width: 400px; }
 .modal header { display: flex; justify-content: space-between; }
+
+/* --- grid maps (map/GridMapView.tsx): one SVG, scaled to its box */
+.gridmap { display: block; width: 100%; height: 100%; overflow: hidden; }
+.gridmap text { text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.gridmap text.gridmap-image-name { text-anchor: start; dominant-baseline: hanging; }
+.board-element-gridmap { overflow: visible; }
+.gridmap-head { position: absolute; left: 0; bottom: 100%; display: flex; gap: 12px; white-space: nowrap; pointer-events: none; }
+.map-ghost, .cell-ghost { position: absolute; pointer-events: none; box-sizing: border-box; }
+.cell-ghost { z-index: 99997; }
+.thumb .thumb-map { position: absolute; inset: 0; width: 100%; height: 100%; }
+.topbar-toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
+
+/* --- map maker (screens/MapMaker.tsx): tools | map | settings, status bar under the map */
+.screen-mapmaker { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+.mm-leave-bar { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.mm-body { flex: 1; min-height: 0; display: flex; }
+.mm-tools { width: 260px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; }
+.mm-modes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.mm-mode { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.mm-palette { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+.mm-swatches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.mm-pick { display: flex; align-items: center; gap: 8px; min-width: 0; text-align: left; }
+.mm-floor-sw, .mm-prop-sw { width: 24px; height: 24px; flex-shrink: 0; display: grid; place-items: center; box-sizing: border-box; }
+.mm-asset-thumb { width: 28px; height: 24px; flex-shrink: 0; object-fit: cover; }
+.mm-asset-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mm-edge-list, .mm-erase-list { display: flex; flex-direction: column; gap: 6px; }
+.mm-edge-preview { width: 44px; height: 16px; flex-shrink: 0; }
+.mm-edge-label { flex: 1; }
+.mm-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.mm-selected, .mm-opacity { display: flex; flex-direction: column; gap: 8px; }
+.mm-opacity { flex-direction: row; align-items: center; gap: 4px; }
+.mm-opacity button { flex: 1; }
+.mm-inks, .mm-widths, .mm-hex { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.mm-widths .mm-pick { flex: 1; justify-content: center; }
+.mm-width-bar { display: block; width: 36px; }
+.mm-upload { cursor: pointer; }
+.mm-undo { display: flex; gap: 6px; }
+.mm-undo button { flex: 1; }
+.mm-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mm-stage { flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.mm-canvas { position: relative; flex-shrink: 0; touch-action: none; cursor: crosshair; user-select: none; }
+.mm-mode-image { cursor: cell; }
+.mm-moving { cursor: grabbing; }
+.mm-loading { position: absolute; inset: 0; display: grid; place-items: center; }
+.mm-statusbar { height: 40px; flex-shrink: 0; display: flex; align-items: center; gap: 18px; white-space: nowrap; overflow: hidden; }
+.mm-counts { margin-left: auto; }
+.mm-settings { width: 280px; flex-shrink: 0; display: flex; flex-direction: column; gap: 14px; overflow: auto; }
+.mm-field, .mm-size, .mm-layers, .mm-actions { display: flex; flex-direction: column; gap: 6px; }
+.mm-size-row { display: flex; gap: 12px; }
+.mm-dims { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.mm-dim { display: flex; align-items: center; gap: 4px; }
+.mm-dim .hint { width: 38px; }
+.mm-dim-val { flex: 1; text-align: center; }
+.mm-anchor-grid { display: grid; grid-template-columns: repeat(3, 22px); gap: 2px; margin-top: 4px; }
+.mm-layer { display: flex; gap: 10px; align-items: center; }
+.mm-layer-name { flex: 1; text-align: left; }
+.mm-actions { margin-top: auto; gap: 8px; }
+.mm-actions .slant-btn { align-self: stretch; }

@@ -3,7 +3,9 @@ import { api } from '../api'
 import { SegBar } from '../theme/primitives'
 // pdf.js is big; only load it once a PDF is actually on the board
 const PdfView = lazy(() => import('./PdfView'))
-import type { BoardElement, CharacterSummary, Me, Sheet, Stroke, User } from '../types'
+import type { BoardElement, CharacterSummary, Me, Resource, Sheet, Stroke, User } from '../types'
+import GridMapView from '../map/GridMapView'
+import { CELL, cellLabel } from '../map/grid'
 
 export type Tool = 'draw' | 'grab' | 'resize' | 'rotate' | 'delete'
 
@@ -17,6 +19,9 @@ const MIN_ZOOM = 0.25
 const MAX_ZOOM = 4
 const MIN_SIZE = 10
 const PREVIEW_MS = 50 // live drag sync, ~20/s
+const TOKEN_SIZE = CELL
+/** tokens sharing a cell fan out this far apart so each stays clickable */
+const FAN = 6
 const VIEW_KEY = 'rpgpunk.view'
 
 export interface View { x: number; y: number; zoom: number }
@@ -42,6 +47,14 @@ interface Props {
   onOpenSheet: (characterId: string) => void
   /** live geometry while the DM drags (relayed by the server, never stored) */
   emitPreview: (p: BoardPreview) => void
+  /** show the faint board grid lines (snapping applies either way) */
+  showGrid: boolean
+  /** tokens dropped on a grid map land in the centre of a cell */
+  snapTokens: boolean
+  /** a grid map to drop in the middle of the view (PLACE ON BOARD in the map maker) */
+  pendingPlace: Resource | null
+  onPlaced: () => void
+  onEditMap: (resourceId: string) => void
 }
 
 type Corner = 'nw' | 'ne' | 'sw' | 'se'
@@ -57,6 +70,23 @@ interface Drag {
   startAngle: number
   orig: { x: number; y: number; w: number; h: number; rotation: number }
   lastSent: number
+  /** moving a grid map: the tokens on it, which ride along */
+  riders?: { id: string; x: number; y: number }[]
+}
+
+const isGridMap = (el: BoardElement) => el.resource?.type === 'gridmap' && !!el.resource.grid
+const snap = (v: number) => Math.round(v / CELL) * CELL
+
+/** The topmost grid map (by z) with a cell under the world point, and that cell. */
+function mapCellAt(elements: BoardElement[], x: number, y: number) {
+  let best: { el: BoardElement; c: number; r: number } | null = null
+  for (const el of elements) {
+    const g = isGridMap(el) ? el.resource!.grid! : null
+    if (!g || (best && best.el.z > el.z)) continue
+    const c = Math.floor((x - el.x) / CELL), r = Math.floor((y - el.y) / CELL)
+    if (c >= 0 && c < g.cols && r >= 0 && r < g.rows) best = { el, c, r }
+  }
+  return best
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
@@ -119,6 +149,11 @@ const INTERACTIVE = 'button, input, select, textarea, a, video, audio, iframe, .
  */
 export default function Board(props: Props) {
   const { me, users, characters, elements, strokes, tool, setTool, selectedId, setSelectedId, drawColor, drawWidth, characterVersion, setElements, onOpenSheet, emitPreview } = props
+  const { showGrid, snapTokens, pendingPlace, onPlaced, onEditMap } = props
+  // while dragging: what's moving, where a map will land, which map cell a token will land in
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [mapGhost, setMapGhost] = useState<{ x: number; y: number; w: number; h: number; z: number } | null>(null)
+  const [cellGhost, setCellGhost] = useState<{ x: number; y: number } | null>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
   const [view, setViewState] = useState<View>(loadView)
   const viewRef = useRef(view)
@@ -193,6 +228,14 @@ export default function Board(props: Props) {
       if (!active(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
       const { tool, selected, isDm } = keyState.current
       const toggle = (t: Tool) => setTool(tool === t ? null : t)
+      const arrow = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[e.key]
+      if (arrow && selected) {
+        // one grid cell (Shift: 1 px; maps always move by whole cells)
+        e.preventDefault()
+        const step = e.shiftKey && !isGridMap(selected) ? 1 : CELL
+        api.updateElement(selected.id, { x: selected.x + arrow[0] * step, y: selected.y + arrow[1] * step })
+        return
+      }
       if (e.code === 'Space') {
         e.preventDefault()
         setSpaceHeld(true)
@@ -287,7 +330,11 @@ export default function Board(props: Props) {
     drag.current = {
       kind, corner, id: el.id, startX: e.clientX, startY: e.clientY, startAngle, lastSent: 0,
       orig: { x: el.x, y: el.y, w: el.w, h: el.h, rotation: el.rotation || 0 },
+      riders: kind === 'move' && isGridMap(el)
+        ? elements.filter((t) => t.on_map?.map_id === el.id).map((t) => ({ id: t.id, x: t.x, y: t.y }))
+        : undefined,
     }
+    if (kind === 'move') setDraggingId(el.id)
   }
   // Players: only their own character's token, and only moving it.
   const ownsToken = (el: BoardElement) => !isDm && el.token?.kind === 'pc' && el.token.user_id === me.id
@@ -305,6 +352,11 @@ export default function Board(props: Props) {
     }
     if (!selectTools) return
     setSelectedId(el.id)
+    // maps keep the size of their cells and never turn: resize / rotate just select them
+    if (isGridMap(el) && tool !== 'grab') {
+      e.stopPropagation()
+      return
+    }
     startDrag(e, el, tool === 'grab' ? 'move' : tool === 'resize' ? 'resize' : 'rotate')
   }
   const onHandleDown = (e: React.PointerEvent, el: BoardElement, corner: Corner) => {
@@ -327,21 +379,56 @@ export default function Board(props: Props) {
       if (e.shiftKey) r = Math.round(r / 15) * 15
       next = { rotation: ((r % 360) + 360) % 360 }
     }
-    setElements((els) => els.map((el) => (el.id === d.id ? { ...el, ...next } : el)))
+    // a map being moved carries its tokens; the outline shows where it will settle on the grid
+    const shift = d.riders && 'x' in next ? { dx: next.x! - d.orig.x, dy: next.y! - d.orig.y } : null
+    const riderAt = (id: string) => {
+      const r = shift && d.riders!.find((t) => t.id === id)
+      return r ? { x: r.x + shift!.dx, y: r.y + shift!.dy } : null
+    }
+    setElements((els) => els.map((el) => (el.id === d.id ? { ...el, ...next } : riderAt(el.id) ? { ...el, ...riderAt(el.id) } : el)))
+    const moving = elements.find((x) => x.id === d.id)
+    if (moving && d.kind === 'move' && 'x' in next) {
+      if (d.riders) setMapGhost({ x: snap(next.x!), y: snap(next.y!), w: moving.w, h: moving.h, z: moving.z })
+      else if (moving.token) {
+        const hit = snapTokens ? mapCellAt(elements, next.x! + moving.w / 2, next.y! + moving.h / 2) : null
+        setCellGhost(hit && { x: hit.el.x + hit.c * CELL, y: hit.el.y + hit.r * CELL })
+      }
+    }
     const now = performance.now()
     if (now - d.lastSent >= PREVIEW_MS) {
       d.lastSent = now
       emitPreview({ id: d.id, ...next })
+      if (shift) d.riders!.forEach((t) => emitPreview({ id: t.id, ...riderAt(t.id)! }))
     }
   }
   const onElementUp = () => {
     const d = drag.current
     drag.current = null
     if (!d) return
+    setDraggingId(null)
+    setMapGhost(null)
+    setCellGhost(null)
     const el = elements.find((x) => x.id === d.id)
     if (!el) return
     const o = d.orig
-    if (d.kind === 'move') {
+    if (d.kind === 'move' && d.riders) {
+      // settle into the outline; the tokens on it keep their cells (the server does the same)
+      const x = snap(el.x), y = snap(el.y), dx = x - o.x, dy = y - o.y
+      setElements((els) => els.map((t) => {
+        if (t.id === el.id) return { ...t, x, y }
+        const r = d.riders!.find((rr) => rr.id === t.id)
+        return r ? { ...t, x: r.x + dx, y: r.y + dy } : t
+      }))
+      if (dx || dy) api.updateElement(el.id, { x, y })
+    } else if (d.kind === 'move') {
+      if (el.token) {
+        // over a map: the centre of the cell (the server decides; this just avoids a jump)
+        const hit = snapTokens ? mapCellAt(elements, el.x + el.w / 2, el.y + el.h / 2) : null
+        const spot = hit
+          ? { x: hit.el.x + hit.c * CELL + CELL / 2 - el.w / 2, y: hit.el.y + hit.r * CELL + CELL / 2 - el.h / 2, on_map: { map_id: hit.el.id, c: hit.c, r: hit.r } }
+          : { on_map: null }
+        setElements((els) => els.map((t) => (t.id === el.id ? { ...t, ...spot } : t)))
+      }
       if (el.x !== o.x || el.y !== o.y) api.updateElement(el.id, { x: el.x, y: el.y })
     } else if (d.kind === 'resize') {
       if (el.w !== o.w || el.h !== o.h || el.x !== o.x || el.y !== o.y) api.updateElement(el.id, { x: el.x, y: el.y, w: el.w, h: el.h })
@@ -360,7 +447,31 @@ export default function Board(props: Props) {
     if (!rid && !token) return
     e.preventDefault()
     if (rid) api.placeElement(rid, Math.round(x), Math.round(y))
-    else api.placeToken(JSON.parse(token), Math.round(x - 20), Math.round(y - 20))
+    else api.placeToken(JSON.parse(token), Math.round(x - TOKEN_SIZE / 2), Math.round(y - TOKEN_SIZE / 2))
+  }
+
+  // ---- PLACE ON BOARD from the map maker: the middle of the view, snapped to the grid (by the server)
+  const placed = useRef<Resource | null>(null)
+  useEffect(() => {
+    const r = pendingPlace
+    if (!r?.grid || placed.current === r) return
+    placed.current = r
+    const vp = viewportRef.current!.getBoundingClientRect()
+    const v = viewRef.current
+    const cx = (vp.width / 2 - v.x) / v.zoom, cy = (vp.height / 2 - v.y) / v.zoom
+    const w = r.grid.cols * CELL, h = r.grid.rows * CELL
+    const x = clamp(Math.round(cx - w / 2), 0, WORLD - w), y = clamp(Math.round(cy - h / 2), 0, WORLD - h)
+    api.placeElement(r.id, x, y).finally(onPlaced)
+  }, [pendingPlace, onPlaced])
+
+  // tokens sharing a map cell fan out slightly
+  const fan: Record<string, number> = {}
+  const byCell: Record<string, string[]> = {}
+  for (const el of elements) {
+    if (el.on_map) (byCell[`${el.on_map.map_id}:${el.on_map.c}:${el.on_map.r}`] ??= []).push(el.id)
+  }
+  for (const ids of Object.values(byCell)) {
+    if (ids.length > 1) ids.sort().forEach((id, i) => { fan[id] = (i - (ids.length - 1) / 2) * FAN })
   }
 
   const onStrokeClick = (s: Stroke) => {
@@ -373,7 +484,7 @@ export default function Board(props: Props) {
   const cls = [
     'board', `board-tool-${tool ?? 'none'}`,
     selectTools || (isDm && tool === 'delete') ? 'board-editing' : '',
-    spaceHeld ? 'board-space' : '', panning ? 'board-panning' : '',
+    spaceHeld ? 'board-space' : '', panning ? 'board-panning' : '', showGrid ? 'board-grid-on' : '',
   ].join(' ')
 
   return (
@@ -397,26 +508,44 @@ export default function Board(props: Props) {
           '--inv': 1 / view.zoom,
         } as React.CSSProperties}
       >
+        {/* where a dragged map will land (under the map, which goes see-through while moving) */}
+        {mapGhost && <div className="map-ghost" style={{ left: mapGhost.x, top: mapGhost.y, width: mapGhost.w, height: mapGhost.h, zIndex: mapGhost.z }} />}
+        {cellGhost && <div className="cell-ghost" style={{ left: cellGhost.x, top: cellGhost.y, width: CELL, height: CELL }} />}
         {elements.map((el) => {
           const isSel = selected?.id === el.id
+          const grid = isGridMap(el)
+          const dragging = draggingId === el.id
           const kind = el.token ? `token-${el.token.kind}` : el.resource?.map ? 'map' : el.resource?.type ?? 'missing'
+          const off = dragging ? 0 : fan[el.id] ?? 0
           return (
             <div
               key={el.id}
-              className={`board-element board-element-${kind} ${el.hidden ? 'is-hidden' : ''} ${isSel ? 'is-selected' : ''} ${ownsToken(el) ? 'is-mine' : ''}`}
+              className={`board-element board-element-${kind} ${grid ? 'board-element-gridmap' : ''} ${el.hidden ? 'is-hidden' : ''} ${isSel ? 'is-selected' : ''} ${ownsToken(el) ? 'is-mine' : ''} ${dragging ? 'is-dragging' : ''}`}
               data-element-id={el.id}
-              style={{ left: el.x, top: el.y, width: el.w, height: el.h, zIndex: el.z, transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined }}
+              style={{
+                left: el.x + off, top: el.y + off, width: el.w, height: el.h,
+                zIndex: dragging && el.token ? 99998 : el.z,
+                transform: el.rotation && !grid ? `rotate(${el.rotation}deg)` : undefined,
+                '--glow': el.token?.kind === 'pc' ? userColor(el.token.user_id) : 'var(--magenta)',
+              } as React.CSSProperties}
               onPointerDown={(e) => onElementDown(e, el)}
               onPointerMove={onElementMove}
               onPointerUp={onElementUp}
               onDoubleClick={() => el.resource?.type === 'sheet' && onOpenSheet(el.resource.character_id!)}
             >
+              {grid && (
+                <div className="gridmap-head">
+                  <span>╔═ MAP :: {el.resource!.name.toUpperCase()} · {el.resource!.grid!.cols}×{el.resource!.grid!.rows}</span>
+                  {isDm && <span className="map-z">z{el.z}</span>}
+                </div>
+              )}
               <div className="element-body">
                 <ElementContent
                   el={el}
                   isDm={isDm}
                   tokenColor={userColor(el.token?.user_id)}
                   tokenName={users.find((u) => u.id === el.token?.user_id)?.name}
+                  where={el.on_map ? `on map ${cellLabel(el.on_map.c, el.on_map.r)}` : 'free'}
                   version={characterVersion[el.resource?.character_id ?? ''] ?? 0}
                   onPageChange={isDm ? (page) => {
                     setElements((els) => els.map((x) => (x.id === el.id ? { ...x, page } : x)))
@@ -425,7 +554,7 @@ export default function Board(props: Props) {
                 />
               </div>
               {el.hidden && isDm && <span className="hidden-tag">◌ hidden from players</span>}
-              {isSel && CORNERS.map((c) => (
+              {isSel && !grid && CORNERS.map((c) => (
                 <div key={c} className={`resize-handle resize-handle-${c}`} onPointerDown={(e) => onHandleDown(e, el, c)} />
               ))}
             </div>
@@ -461,7 +590,7 @@ export default function Board(props: Props) {
         </svg>
       </div>
 
-      {selected && <SelectionToolbar el={selected} view={view} users={users} characters={characters} onOpenSheet={onOpenSheet} />}
+      {selected && <SelectionToolbar el={selected} view={view} users={users} characters={characters} onOpenSheet={onOpenSheet} onEditMap={onEditMap} />}
 
       <div className="board-zoom" onPointerDown={(e) => e.stopPropagation()}>
         <button aria-label="Zoom out" onClick={() => zoomCentre(view.zoom / 1.25)}>−</button>
@@ -476,17 +605,19 @@ export default function Board(props: Props) {
 }
 
 /** Floating toolbar above the selected element (DMView artboard). Lives in screen space. */
-function SelectionToolbar({ el, view, users, characters, onOpenSheet }: {
+function SelectionToolbar({ el, view, users, characters, onOpenSheet, onEditMap }: {
   el: BoardElement
   view: View
   users: User[]
   characters: CharacterSummary[]
   onOpenSheet: (id: string) => void
+  onEditMap: (resourceId: string) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const b = bounds(el)
   const left = view.x + b.minX * view.zoom
-  const top = view.y + b.minY * view.zoom - 48
+  // above the element (and above a map's header tab)
+  const top = view.y + (b.minY - (isGridMap(el) ? 22 : 0)) * view.zoom - 48
   const [pos, setPos] = useState({ left, top })
   // keep it inside the board
   useLayoutEffect(() => {
@@ -529,17 +660,20 @@ function SelectionToolbar({ el, view, users, characters, onOpenSheet }: {
         </select>
       )}
       {sheetId && <button aria-label="Open sheet" title="Open sheet" onClick={() => onOpenSheet(sheetId)}>✎</button>}
+      {isGridMap(el) && <button aria-label="Edit map" title="Edit map in the map maker" onClick={() => onEditMap(el.resource!.id)}>✎</button>}
       {!!el.rotation && <button aria-label="Reset rotation" title="Reset rotation" onClick={() => api.updateElement(el.id, { rotation: 0 })}>⟲</button>}
       <button className="danger" aria-label="Delete from board" title="Delete from board (X)" onClick={() => api.deleteElement(el.id)}>⌫</button>
     </div>
   )
 }
 
-function ElementContent({ el, isDm, tokenColor, tokenName, version, onPageChange }: {
+function ElementContent({ el, isDm, tokenColor, tokenName, where, version, onPageChange }: {
   el: BoardElement
   isDm: boolean
   tokenColor: string
   tokenName?: string
+  /** tokens: "on map C4 R5" or "free" */
+  where: string
   version: number
   onPageChange?: (page: number) => void
 }) {
@@ -548,15 +682,16 @@ function ElementContent({ el, isDm, tokenColor, tokenName, version, onPageChange
     if (t.kind === 'pc') {
       const label = t.handle && tokenName && t.handle !== tokenName ? `${t.handle} (${tokenName})` : t.handle || tokenName || ''
       return (
-        <div className="token token-pc" style={{ borderColor: tokenColor, color: tokenColor, fontSize: Math.min(el.w, el.h) * 0.5 }} title={label}>
+        <div className="token token-pc" style={{ borderColor: tokenColor, color: tokenColor, fontSize: Math.min(el.w, el.h) * 0.5 }} title={`${label || 'token'} · ${where}`}>
           {t.portrait ? <img src={t.portrait} alt="" draggable={false} /> : (t.handle || tokenName || '?').charAt(0).toUpperCase()}
         </div>
       )
     }
-    return <div className="token token-enemy" title={t.label || 'enemy'} style={{ fontSize: Math.min(el.w, el.h) * 0.55 }}>☠</div>
+    return <div className="token token-enemy" title={`${t.label || 'enemy'} · ${where}`} style={{ fontSize: Math.min(el.w, el.h) * 0.55 }}>☠</div>
   }
   const r = el.resource
   if (!r) return <div className="element-missing">missing resource</div>
+  if (r.type === 'gridmap' && r.grid) return <GridMapView map={r.grid} className="board-gridmap" />
   if (r.map) {
     return (
       <div className="map-frame">

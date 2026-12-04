@@ -3,6 +3,12 @@
 Elements either show a resource (``resource_id``) or are a token (``token: {kind: pc|enemy}``).
 ``hidden`` elements exist for the DM only: players never receive them, and un-hiding one
 reaches players as if it had just been placed.
+
+Grid maps (resources made in the map maker, see ``maps.py``) always sit on the board grid: their
+top-left snaps to a multiple of ``CELL`` and their size is the map's, never stretched. A token
+dropped over one lands in the centre of a cell and belongs to it (``on_map: {map_id, c, r}``, with
+``map_id`` the map's element id); it then rides along when the map moves. Dropped anywhere else a
+token is free and stays where it was let go. The DM can turn snapping off (``settings.snap_tokens``).
 """
 
 from __future__ import annotations
@@ -15,6 +21,7 @@ from flask import Blueprint, abort, g, jsonify, request
 from .. import get_store
 from ..auth import dm_required, login_required
 from ..realtime import emit_all, emit_dm, emit_players
+from ..store import new_id
 from . import body
 from .resources import resource_out
 
@@ -26,7 +33,63 @@ GEOMETRY = ("x", "y", "w", "h", "z", "rotation")
 
 
 TOKEN_KINDS = ("pc", "enemy")
-TOKEN_SIZE = 40.0
+TOKEN_SIZE = 32.0  # one board grid cell
+CELL = 32
+SETTINGS_ID = "board"
+DEFAULT_SETTINGS = {"snap_tokens": True}
+
+
+def board_settings(store) -> dict:
+    doc = store.settings.get(SETTINGS_ID) or {}
+    return {k: doc.get(k, v) for k, v in DEFAULT_SETTINGS.items()}
+
+
+def snap(v: float) -> float:
+    return float(round(v / CELL) * CELL)
+
+
+def grid_of(store, el: dict | None) -> dict | None:
+    """The grid of a placed grid map, or None for anything else."""
+    if not el or not el.get("resource_id"):
+        return None
+    r = store.resources.get(el["resource_id"])
+    return r.get("grid") if r and r.get("type") == "gridmap" else None
+
+
+def riders_of(store, map_element_id: str) -> list[dict]:
+    return store.board_elements.find(lambda e: (e.get("on_map") or {}).get("map_id") == map_element_id)
+
+
+def free_riders(store, map_element_id: str, which=lambda on_map: True) -> None:
+    """Tokens on a map that's gone (or a cell that's gone) stay where they are, now free."""
+    for t in riders_of(store, map_element_id):
+        if which(t["on_map"]):
+            emit_element(store, store.board_elements.update(t["id"], {"on_map": None}))
+
+
+def snap_token(store, user: dict, token: dict, x: float, y: float) -> dict:
+    """Where a token dropped with its top-left at (x, y) lands: ``{x, y, on_map}``.
+
+    Over a grid map (the topmost one the user can see, by its centre) it goes to the centre of
+    that cell; otherwise it stays exactly where it was dropped.
+    """
+    w, h = token.get("w", TOKEN_SIZE), token.get("h", TOKEN_SIZE)
+    cx, cy = x + w / 2, y + h / 2
+    if board_settings(store)["snap_tokens"]:
+        maps = [
+            (e, grid)
+            for e in store.board_elements.all()
+            if e["id"] != token["id"] and visible(user, e) and (grid := grid_of(store, e))
+        ]
+        for m, grid in sorted(maps, key=lambda p: -p[0].get("z", 0)):
+            c, r = int((cx - m["x"]) // CELL), int((cy - m["y"]) // CELL)
+            if 0 <= c < grid["cols"] and 0 <= r < grid["rows"]:
+                return {
+                    "x": m["x"] + c * CELL + CELL / 2 - w / 2,
+                    "y": m["y"] + r * CELL + CELL / 2 - h / 2,
+                    "on_map": {"map_id": m["id"], "c": c, "r": r},
+                }
+    return {"x": x, "y": y, "on_map": None}
 
 
 def element_out(store, el: dict) -> dict:
@@ -154,7 +217,23 @@ def get_board():
         (e for e in store.board_elements.all() if visible(g.user, e)), key=lambda e: e.get("z", 0)
     )
     strokes = sorted(store.strokes.all(), key=lambda s: s.get("ts", 0))
-    return jsonify(elements=[element_out(store, e) for e in els], strokes=strokes)
+    return jsonify(elements=[element_out(store, e) for e in els], strokes=strokes, settings=board_settings(store))
+
+
+@bp.patch("/board/settings")
+@dm_required
+def edit_settings():
+    """Body: ``{snap_tokens: bool}``: whether tokens dropped on a map snap to its cells (everyone's)."""
+    store = get_store()
+    data = body()
+    fields = {k: bool(data[k]) for k in DEFAULT_SETTINGS if k in data}
+    if store.settings.get(SETTINGS_ID):
+        store.settings.update(SETTINGS_ID, fields)
+    else:
+        store.settings.insert({"id": SETTINGS_ID, **DEFAULT_SETTINGS, **fields})
+    out = board_settings(store)
+    emit_all("board:settings", out)
+    return jsonify(out)
 
 
 @bp.post("/board/elements")
@@ -191,7 +270,8 @@ def place():
             existing = pc_tokens_of(store, u["id"])
             if existing:
                 # One token per PC: placing it again moves the one already there (to the top).
-                el = store.board_elements.update(existing[0]["id"], {"x": doc["x"], "y": doc["y"], "z": z})
+                spot = snap_token(store, g.user, existing[0], doc["x"], doc["y"])
+                el = store.board_elements.update(existing[0]["id"], {**spot, "z": z})
                 emit_element(store, el)
                 return jsonify(element_out(store, el)), 200
             store.users.update(u["id"], {"pc_token_placed": True})
@@ -210,6 +290,13 @@ def place():
             "w": _num(data.get("w", 240 if sheet else 400), "w"),
             "h": _num(data.get("h", 200 if sheet else 300), "h"),
         }
+        if r["type"] == "gridmap":
+            # on the board grid, at the map's own size
+            grid = r["grid"]
+            doc |= {"x": snap(doc["x"]), "y": snap(doc["y"]), "w": float(grid["cols"] * CELL), "h": float(grid["rows"] * CELL)}
+    if token is not None:
+        doc["id"] = new_id()
+        doc |= snap_token(store, g.user, doc, doc["x"], doc["y"])
     el = store.board_elements.insert(doc)
     emit_element(store, el)
     return jsonify(element_out(store, el)), 201
@@ -256,11 +343,28 @@ def move(element_id: str):
     for k in ("w", "h"):
         if k in fields and fields[k] < 10:
             fields[k] = 10.0
+    riders: list[dict] = []
+    if grid_of(store, before) is not None:
+        # Maps sit on the board grid at their own size: no stretching or turning.
+        for k in ("w", "h", "rotation"):
+            fields.pop(k, None)
+        for k in ("x", "y"):
+            if k in fields:
+                fields[k] = snap(fields[k])
+        dx, dy = fields.get("x", before["x"]) - before["x"], fields.get("y", before["y"]) - before["y"]
+        if dx or dy:
+            # tokens on the map ride along, keeping their cells
+            for t in riders_of(store, element_id):
+                riders.append(store.board_elements.update(t["id"], {"x": t["x"] + dx, "y": t["y"] + dy}))
+    elif before.get("token") and ("x" in fields or "y" in fields):
+        fields |= snap_token(store, g.user, before, fields.get("x", before["x"]), fields.get("y", before["y"]))
     for other in restacked:
         if other["id"] != element_id:
             emit_element(store, other)
     el = store.board_elements.update(element_id, fields) if fields else store.board_elements.get(element_id)
     emit_element(store, el, was_hidden=bool(before.get("hidden")))
+    for t in riders:
+        emit_element(store, t)
     return jsonify(element_out(store, el))
 
 
@@ -273,6 +377,7 @@ def remove(element_id: str):
         abort(404, "no such element")
     store.board_elements.delete(element_id)
     (emit_dm if el.get("hidden") else emit_all)("board:element:deleted", {"id": element_id})
+    free_riders(store, element_id)
     return jsonify(ok=True)
 
 

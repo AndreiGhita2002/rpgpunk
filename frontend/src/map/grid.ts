@@ -1,0 +1,180 @@
+/**
+ * Grid maps (map maker + board). A map is cols x rows square cells of CELL px (2 m in the game),
+ * exactly one board grid cell. See backend/src/rpgpunk/api/maps.py for the stored format.
+ *
+ * Keys: cells are "c,r"; edges are "h:c:r" (the line along the top of cell c,r) and "v:c:r"
+ * (the line along its left side); c == cols / r == rows are the outer right / bottom border.
+ */
+
+export const CELL = 32
+export const METRES_PER_CELL = 2
+export const MIN_CELLS = 4
+export const MAX_CELLS = 80
+export const NEW_MAP = { cols: 26, rows: 18 }
+
+export type FloorId = 'street' | 'floor' | 'neon' | 'grate' | 'water' | 'rubble'
+export type PropId = 'crate' | 'car' | 'stall' | 'terminal' | 'barrel' | 'stairs'
+export type EdgeId = 'wall' | 'door' | 'window' | 'cover' | 'fence'
+
+export interface MapImage {
+  id: string
+  /** a library image (served at /api/files/<id>) */
+  resource_id: string
+  name: string
+  x: number
+  y: number
+  w: number
+  h: number
+  opacity: number
+}
+
+export interface MapStroke {
+  color: string
+  width: number
+  points: [number, number][]
+}
+
+export interface GridMap {
+  cols: number
+  rows: number
+  tiles: Record<string, FloorId>
+  props: Record<string, PropId>
+  edges: Record<string, EdgeId>
+  images: MapImage[]
+  strokes: MapStroke[]
+}
+
+export const FLOORS: Record<FloorId, { label: string; bg: string; fg: string; glyph: string }> = {
+  street: { label: 'Street', bg: '#141a24', fg: '#2c3a4e', glyph: '' },
+  floor: { label: 'Interior', bg: '#1d1830', fg: '#3a3058', glyph: '' },
+  neon: { label: 'Neon floor', bg: '#2a0f22', fg: '#ff2a6d', glyph: '' },
+  grate: { label: 'Grate', bg: '#16161c', fg: '#4a4a5c', glyph: '#' },
+  water: { label: 'Water', bg: '#062634', fg: '#00f0ff', glyph: '≈' },
+  rubble: { label: 'Rubble', bg: '#241d1a', fg: '#6b5a4a', glyph: '░' },
+}
+
+export const PROPS: Record<PropId, { label: string; glyph: string; fg: string }> = {
+  crate: { label: 'Crate', glyph: '▣', fg: '#ffd319' },
+  car: { label: 'Car', glyph: '▤', fg: '#87d7ff' },
+  stall: { label: 'Stall', glyph: '⌂', fg: '#ff87d7' },
+  terminal: { label: 'Terminal', glyph: '⌬', fg: '#05ffa1' },
+  barrel: { label: 'Barrel', glyph: '◍', fg: '#ff2a6d' },
+  stairs: { label: 'Stairs', glyph: '≡', fg: '#e6e1f0' },
+}
+
+/** Walls are solid light lines, doors thicker cyan, the rest dashed. */
+export const EDGES: Record<EdgeId, { label: string; note: string; width: number; color: string; dashed: boolean; opacity?: number }> = {
+  wall: { label: 'Wall', note: 'blocks', width: 4, color: '#e6e1f0', dashed: false },
+  door: { label: 'Door', note: 'opens', width: 6, color: '#00f0ff', dashed: false, opacity: 0.85 },
+  window: { label: 'Window', note: 'sight', width: 3, color: '#00f0ff', dashed: true },
+  cover: { label: 'Low cover', note: 'half', width: 4, color: '#ffd319', dashed: true },
+  fence: { label: 'Fence', note: 'see-thru', width: 2, color: '#a79fbf', dashed: true },
+}
+
+export const isProp = (id: string): id is PropId => id in PROPS
+
+export function emptyMap(cols = NEW_MAP.cols, rows = NEW_MAP.rows): GridMap {
+  return { cols, rows, tiles: {}, props: {}, edges: {}, images: [], strokes: [] }
+}
+
+export const cellKey = (c: number, r: number) => `${c},${r}`
+export const parseCell = (k: string) => k.split(',').map(Number) as [number, number]
+
+/** Cell under a map point, or null outside the map. */
+export function cellAt(m: GridMap, x: number, y: number): [number, number] | null {
+  const c = Math.floor(x / CELL), r = Math.floor(y / CELL)
+  return c >= 0 && c < m.cols && r >= 0 && r < m.rows ? [c, r] : null
+}
+
+/**
+ * The grid line nearest a map point, if it is within ``tol`` px. ``only`` limits it to horizontal
+ * or vertical lines (a drag along a line mustn't catch the lines crossing it).
+ */
+export function edgeAt(m: GridMap, x: number, y: number, tol = 9, only?: 'h' | 'v'): string | null {
+  const gx = Math.round(x / CELL), gy = Math.round(y / CELL)
+  const dx = only === 'h' ? Infinity : Math.abs(x - gx * CELL)
+  const dy = only === 'v' ? Infinity : Math.abs(y - gy * CELL)
+  if (Math.min(dx, dy) > tol) return null
+  if (dx < dy) {
+    const r = Math.floor(y / CELL)
+    return gx >= 0 && gx <= m.cols && r >= 0 && r < m.rows ? `v:${gx}:${r}` : null
+  }
+  const c = Math.floor(x / CELL)
+  return gy >= 0 && gy <= m.rows && c >= 0 && c < m.cols ? `h:${c}:${gy}` : null
+}
+
+/** Endpoints of an edge in map px. */
+export function edgeLine(key: string): [number, number, number, number] {
+  const [o, a, b] = key.split(':')
+  const c = Number(a), r = Number(b)
+  return o === 'v' ? [c * CELL, r * CELL, c * CELL, (r + 1) * CELL] : [c * CELL, r * CELL, (c + 1) * CELL, r * CELL]
+}
+
+/** Topmost image under a map point. */
+export function imageAt(m: GridMap, x: number, y: number): MapImage | null {
+  for (let i = m.images.length - 1; i >= 0; i--) {
+    const im = m.images[i]
+    if (x >= im.x && x <= im.x + im.w && y >= im.y && y <= im.y + im.h) return im
+  }
+  return null
+}
+
+/**
+ * Resize to cols x rows, growing or shrinking away from ``anchor`` ([0..2, 0..2]: 0 = left/top,
+ * 1 = centre, 2 = right/bottom). Everything shifts together; whatever ends up outside is cut.
+ */
+export function resizeMap(m: GridMap, cols: number, rows: number, anchor: [number, number]): GridMap {
+  cols = Math.max(MIN_CELLS, Math.min(MAX_CELLS, cols))
+  rows = Math.max(MIN_CELLS, Math.min(MAX_CELLS, rows))
+  if (cols === m.cols && rows === m.rows) return m
+  const dc = Math.round(((cols - m.cols) * anchor[0]) / 2)
+  const dr = Math.round(((rows - m.rows) * anchor[1]) / 2)
+  const dx = dc * CELL, dy = dr * CELL
+  const inside = (c: number, r: number) => c >= 0 && c < cols && r >= 0 && r < rows
+  const shiftCells = <T,>(src: Record<string, T>) => {
+    const out: Record<string, T> = {}
+    for (const [k, v] of Object.entries(src)) {
+      const [c, r] = parseCell(k)
+      if (inside(c + dc, r + dr)) out[cellKey(c + dc, r + dr)] = v
+    }
+    return out
+  }
+  const edges: Record<string, EdgeId> = {}
+  for (const [k, v] of Object.entries(m.edges)) {
+    const [o, a, b] = k.split(':')
+    const c = Number(a) + dc, r = Number(b) + dr
+    const ok = o === 'v' ? c >= 0 && c <= cols && r >= 0 && r < rows : c >= 0 && c < cols && r >= 0 && r <= rows
+    if (ok) edges[`${o}:${c}:${r}`] = v
+  }
+  const W = cols * CELL, H = rows * CELL
+  const images = m.images
+    .map((im) => ({ ...im, x: im.x + dx, y: im.y + dy }))
+    .filter((im) => im.x + im.w > 0 && im.y + im.h > 0 && im.x < W && im.y < H)
+  const strokes = m.strokes
+    .map((s) => ({ ...s, points: s.points.map(([x, y]) => [x + dx, y + dy] as [number, number]) }))
+    .filter((s) => s.points.some(([x, y]) => x >= 0 && y >= 0 && x <= W && y <= H))
+  return { cols, rows, tiles: shiftCells(m.tiles), props: shiftCells(m.props), edges, images, strokes }
+}
+
+export function counts(m: GridMap) {
+  return {
+    tiles: Object.keys(m.tiles).length,
+    props: Object.keys(m.props).length,
+    edges: Object.keys(m.edges).length,
+    images: m.images.length,
+    strokes: m.strokes.length,
+  }
+}
+
+export const sizeLabel = (m: { cols: number; rows: number }) =>
+  `${m.cols} × ${m.rows} · ${m.cols * METRES_PER_CELL} × ${m.rows * METRES_PER_CELL} m`
+
+/** "C4 R5" for a 0-based cell. */
+export const cellLabel = (c: number, r: number) => `C${c + 1} R${r + 1}`
+
+export type LayerId = 'draw' | 'props' | 'edges' | 'grid' | 'images' | 'tiles'
+/** Top to bottom, as drawn. */
+export const LAYERS: [LayerId, string][] = [
+  ['draw', 'Drawing'], ['props', 'Props'], ['edges', 'Edges'], ['grid', 'Grid'], ['images', 'Images'], ['tiles', 'Tiles'],
+]
+export const ALL_LAYERS: Record<LayerId, boolean> = { draw: true, props: true, edges: true, grid: true, images: true, tiles: true }

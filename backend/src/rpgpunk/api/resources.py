@@ -130,9 +130,12 @@ def delete(resource_id: str):
     store.resources.delete(resource_id)
     if r.get("file"):
         (_upload_dir() / r["file"]).unlink(missing_ok=True)
+    from .board import free_riders
+
     for el in store.board_elements.find(resource_id=resource_id):
         store.board_elements.delete(el["id"])
         (emit_dm if el.get("hidden") else emit_all)("board:element:deleted", {"id": el["id"]})
+        free_riders(store, el["id"])
     emit_dm("resources:changed", {})
     return jsonify(ok=True)
 

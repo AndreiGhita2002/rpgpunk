@@ -124,7 +124,7 @@ def test_tokens_and_stacking(dm, player, store):
     pid = store.users.find_one(name="V")["id"]
     a = dm.post("/api/board/elements", json={"token": {"kind": "pc", "user_id": pid}, "x": 1, "y": 2}).json
     assert a["token"] == {"kind": "pc", "label": "", "user_id": pid, "handle": "", "portrait": None}
-    assert a["w"] == 40 and a["resource"] is None
+    assert a["w"] == 32 and a["resource"] is None  # one board grid cell
     b = dm.post("/api/board/elements", json={"token": {"kind": "enemy", "label": "ganger"}, "x": 0, "y": 0}).json
     c = dm.post("/api/board/elements", json={"token": {"kind": "enemy"}, "x": 0, "y": 0}).json
     assert dm.post("/api/board/elements", json={"token": {"kind": "dragon"}}).status_code == 400
