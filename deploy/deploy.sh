@@ -22,7 +22,9 @@ KEEP_IMAGES=3        # rpgpunk:<sha> images kept for rollback
 KEEP_PRE_DEPLOY=10   # pre-deploy data snapshots kept
 
 export PATH="$HOME/.orbstack/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-umask 077
+# Not 077: git checks files out with this umask and the image copies their modes; the container user
+# must be able to read them. Backups get their own private umask below.
+umask 022
 
 log() { echo "$(date '+%F %T') $*"; }
 
@@ -72,6 +74,7 @@ main() {
   [ "${1:-}" = "--force" ] && force=1
 
   mkdir -p "$STATE" "$BACKUPS" "$RPGPUNK_HOME/data"
+  chmod 700 "$BACKUPS"
   [ -f "$ENV_FILE" ] || { log "missing $ENV_FILE (copy deploy/env.example)"; exit 1; }
   shlock -f "$STATE/deploy.lock" -p $$ || exit 0   # another deploy is running
   trap 'rm -f "$STATE/deploy.lock"' EXIT
@@ -106,7 +109,7 @@ main() {
 
   # Stop first so the snapshot is consistent (TinyDB writes db.json in place); it's down for seconds.
   compose stop app >/dev/null 2>&1 || true
-  tar -czf "$BACKUPS/pre-deploy-$(date +%Y%m%d-%H%M%S)-$short.tar.gz" -C "$RPGPUNK_HOME" data
+  (umask 077 && tar -czf "$BACKUPS/pre-deploy-$(date +%Y%m%d-%H%M%S)-$short.tar.gz" -C "$RPGPUNK_HOME" data)
   RPGPUNK_TAG=$short compose up -d --no-deps app
 
   if wait_healthy; then

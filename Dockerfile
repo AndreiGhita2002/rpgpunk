@@ -22,7 +22,8 @@ WORKDIR /app/backend
 COPY backend/pyproject.toml backend/uv.lock backend/.python-version ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY backend/ ./
-RUN uv sync --frozen --no-dev
+# the app runs as uid 10001: make the code world-readable whatever modes the checkout had
+RUN chmod -R a+rX /app/backend && uv sync --frozen --no-dev
 
 # ---- test: dev deps + pytest (not shipped) ----
 FROM backend AS test
@@ -54,5 +55,5 @@ HEALTHCHECK --interval=15s --timeout=3s --start-period=20s --retries=3 \
 # One worker on purpose: Socket.IO rooms/presence and the TinyDB file live in this one process.
 # Threads serve concurrent requests and hold the websockets.
 CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "64", \
-     "--worker-tmp-dir", "/dev/shm", "--graceful-timeout", "10", \
+     "--worker-tmp-dir", "/dev/shm", "--graceful-timeout", "10", "--no-control-socket", \
      "--access-logfile", "-", "rpgpunk:create_app()"]
