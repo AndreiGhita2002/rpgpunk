@@ -5,6 +5,7 @@ import SheetPanel from '../components/sheet/SheetPanel'
 import SheetWizard from '../components/sheet/SheetWizard'
 import { SlantButton } from '../theme/primitives'
 import OnboardShell from './OnboardShell'
+import { useSocket } from '../socket'
 
 type Choice = 'upload' | 'manual' | null
 
@@ -40,6 +41,9 @@ export default function CharacterCreate({ me, rules, onDone, onLogout }: {
   const [connected, setConnected] = useState(false)
   const [error, setError] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
+
+  // the DM can hand us a finished sheet meanwhile (CREW & TOKENS): then it's straight to the board
+  useSocket({ 'users:changed': (u: { id?: string }) => u?.id === me.id && onDone() }, () => {})
 
   useEffect(() => {
     // StrictMode double-invokes effects; a 409 means the first call already created it.

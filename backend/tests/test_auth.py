@@ -88,3 +88,31 @@ def test_skip_character_uses_player_name(player):
     me = player.post("/api/me/finish-character", json={"skip": True}).json
     assert not me["needs_character"]
     assert player.get(f"/api/characters/{me['character_id']}").json["handle"] == "V"
+
+
+def test_dm_renames_players(dm, player):
+    pid = player.get("/api/me").json["id"]
+    assert dm.patch(f"/api/users/{pid}", json={"name": "  Panam  "}).json["name"] == "Panam"
+    assert player.get("/api/me").json["name"] == "Panam"
+    assert dm.patch(f"/api/users/{pid}", json={"name": "   "}).status_code == 400
+    assert player.patch(f"/api/users/{pid}", json={"name": "Me"}).status_code == 403
+
+
+def test_losing_a_sheet_sends_a_player_back_to_character_creation(dm, player, make_player):
+    pid = player.get("/api/me").json["id"]
+    npc = dm.post("/api/characters", json={"kind": "npc", "handle": "Vik"}).json
+    dm.patch(f"/api/users/{pid}", json={"character_id": npc["id"]})
+    assert player.get("/api/me").json["needs_character"] is False  # a handed-over sheet is finished
+    dm.patch(f"/api/users/{pid}", json={"character_id": None})
+    assert player.get("/api/me").json["needs_character"] is True
+    # their fresh draft doesn't count as done
+    player.post("/api/characters", json={})
+    assert player.get("/api/me").json["needs_character"] is True
+
+    # nor does the sheet being given to someone else leave them "done" with nothing
+    dm.patch(f"/api/users/{pid}", json={"character_id": npc["id"]})
+    other = make_player(name="Rook")
+    oid = other.get("/api/me").json["id"]
+    dm.patch(f"/api/users/{oid}", json={"character_id": npc["id"]})
+    assert player.get("/api/me").json["needs_character"] is True
+    assert other.get("/api/me").json["needs_character"] is False

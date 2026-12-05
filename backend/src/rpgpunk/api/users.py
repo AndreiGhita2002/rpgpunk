@@ -188,7 +188,8 @@ def assign_character(store, user_id: str, cid: str | None) -> dict:
         abort(400, "no such character")
     if c and c.get("draft") and c.get("owner_id") != user_id:
         abort(409, "that character is still being created")
-    fields: dict = {"character_id": cid}
+    # no sheet: back to character creation (it makes them a fresh draft)
+    fields: dict = {"character_id": cid, "onboarded": False}
     if cid:
         from .characters import summary
 
@@ -197,7 +198,7 @@ def assign_character(store, user_id: str, cid: str | None) -> dict:
         fields["onboarded"] = True
     previous = [u for u in store.users.find(character_id=cid) if u["id"] != user_id] if cid else []
     for prev in previous:
-        store.users.update(prev["id"], {"character_id": None})
+        store.users.update(prev["id"], {"character_id": None, "onboarded": False})
     user = store.users.update(user_id, fields)
     for prev in previous:
         emit_all("users:changed", {"id": prev["id"]})

@@ -21,8 +21,10 @@ const JSON_HINT = `{
  * Without: the DM makes a new PC from JSON, optionally handed straight to a player so they skip
  * character creation (preloading characters before a session).
  */
-export default function ImportDialog({ sheet, users = [], characters = [], onDone, onClose }: {
+export default function ImportDialog({ sheet, title, users = [], characters = [], onDone, onClose }: {
   sheet?: Sheet
+  /** instead of "IMPORT INTO <handle>" */
+  title?: string
   users?: User[]
   characters?: CharacterSummary[]
   onDone: (s: Sheet) => void
@@ -70,7 +72,7 @@ export default function ImportDialog({ sheet, users = [], characters = [], onDon
         <DoubleFrame
           className="import-dialog"
           accent="var(--cyan)"
-          title={sheet ? `IMPORT INTO ${sheet.handle || '(unnamed)'}` : 'IMPORT A PC'}
+          title={title ?? (sheet ? `IMPORT INTO ${sheet.handle || '(unnamed)'}` : 'IMPORT A PC')}
           right={<button className="frame-close" onClick={onClose} aria-label="Close">✕</button>}
         >
           <div className="import-body" role="dialog" aria-label="Import a character sheet">

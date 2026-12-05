@@ -17,7 +17,9 @@ Deploying on the Mac mini (Docker + auto-update from `main`): [DEPLOY.md](DEPLOY
 Data lives in `data/` (override with `RPGPUNK_DATA_DIR`): `db.json`, `uploads/`, `secret_key`.
 
 Other CLI commands: `uv run rpgpunk users`, `uv run rpgpunk reissue <name-or-id>`.
-The DM can also add players and reissue tokens from **CREW & TOKENS** in the top bar.
+The DM can also add players and reissue tokens from **CREW & TOKENS** in the top bar, rename anyone (click
+their handle), and hand a player a sheet from the SHEET column, or **+ new ⇪** for one without a finished
+sheet: a blank sheet straight into the PDF / JSON import, which becomes theirs once the import succeeds.
 
 Tests: `make test`. The PDF import tests use `example sheets/` (the blank `RTG-CPR-CharacterSheet-Fillable.pdf`
 plus filled examples; git-ignored) and are skipped when it's missing.
@@ -110,6 +112,6 @@ Everything has a class to hook into:
 | onboarding | `.screen-onboard` → `.onboard-panel`, `.token-input`, `.token-cells`, `.swatch`, `.choice-card`, `.pdf-summary`, `.wizard` (`.wizard-steps`, `.role-card`, `.wizard-nav`), `.connected-bar` |
 | map maker | `.screen-mapmaker` → `.mm-topbar`, `.mm-leave-bar`, `.mm-tools` (`.mm-mode.on`, `.mm-palette`, `.mm-pick.on`, `.mm-undo`), `.mm-main` (`.mm-canvas.mm-mode-{tile,image,edge,draw,erase}`, `.mm-statusbar`), `.mm-settings` (`.mm-dim`, `.mm-anchor-grid`, `.mm-layer.on`, `.mm-save`, `.mm-place`, `.mm-clear`) |
 | grid maps | `svg.gridmap` (`.gridmap-ground`, `.gridmap-grid`, `.gridmap-image-placeholder`), on the board `.board-element-gridmap.is-dragging` + `.gridmap-head`, `.map-ghost`, `.cell-ghost`; `.board-grid-on`; top bar `.topbar-toggle.on`, `.mapmaker-btn` |
-| dialogs | `.crew-dialog` (`.crew-row`, `.crew-token`), `.profile-dialog` |
+| dialogs | `.crew-dialog` (`.crew-row`, `.crew-handle > .crew-name-input`, `.crew-sheet-cell > .crew-sheet, .crew-new-sheet`, `.crew-token`), `.profile-dialog` |
 
 Every sheet input also carries `data-path="stats.REF"` etc.

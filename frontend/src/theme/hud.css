@@ -151,9 +151,15 @@ h1, h2, h3, h4 { font-family: var(--font-head); font-weight: 700; letter-spacing
 .modal { background: var(--panel); border: 3px double var(--accent); }
 .dialog-body { padding: 16px; }
 .profile-dialog { width: min(560px, 92vw); }
-.crew-dialog { width: min(680px, 94vw); max-height: 90vh; overflow: auto; }
+.crew-dialog { width: min(860px, 96vw); max-height: 90vh; overflow: auto; }
 .crew-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
-.crew-row { display: grid; grid-template-columns: 110px 1fr 90px auto; gap: 10px; align-items: center; }
+.crew-row { display: grid; grid-template-columns: 140px 220px 1fr 90px auto; gap: 10px; align-items: center; }
+.crew-handle { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.crew-name-input { flex: 1; min-width: 0; background: transparent; border: 1px solid transparent; padding: 2px 4px; font: inherit; }
+.crew-name-input:hover, .crew-name-input:focus { border-color: var(--line); background: var(--cell); }
+.crew-sheet-cell { display: flex; gap: 4px; align-items: center; min-width: 0; }
+.crew-sheet { min-width: 0; width: 100%; font-size: 12px; }
+.crew-new-sheet { flex-shrink: 0; font-size: 11px; padding: 2px 6px; white-space: nowrap; }
 .crew-head { color: var(--dim); font-size: 11px; padding: 0 4px 0 10px; }
 .crew-entry { border: 1px solid var(--line); padding: 8px 4px 8px 10px; }
 .crew-entry.open { border-color: color-mix(in srgb, var(--yellow) 50%, transparent); }
