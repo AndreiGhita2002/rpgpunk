@@ -306,8 +306,13 @@ export function GearTab(c: Ctx) {
                   <span className="muted small">{mag ? `${ammo}/${mag}` : w.ammo || 'melee'}</span>
                   <span className="weapon-pips">{mag > 0 && <Pips value={ammo} max={mag} />}</span>
                   {mag > 0 && c.canEdit && (
-                    <button className="ammo-btn" title="spend one round" aria-label={`Spend one round of ${w.name}`}
-                      onClick={() => pending.bump(`${base}.ammo`, num(w.ammo), -1, 0, mag)}>−1</button>
+                    <>
+                      <button className="ammo-btn" title="spend one round" aria-label={`Spend one round of ${w.name}`}
+                        onClick={() => pending.bump(`${base}.ammo`, num(w.ammo), -1, 0, mag)}>−1</button>
+                      {/* back to a full magazine (spare ammo is free text, so it's not counted down) */}
+                      <button className="ammo-btn reload-btn" disabled={ammo >= mag} title={`reload: back to ${mag}`} aria-label={`Reload ${w.name}`}
+                        onClick={() => pending.bump(`${base}.ammo`, num(w.ammo), mag, 0, mag)}>⟳ reload</button>
+                    </>
                   )}
                   <button className="atk-btn" disabled={!roll || atk === undefined}
                     title={atk === undefined ? 'set the weapon skill in edit mode' : `1d10 + ${atk}`}
