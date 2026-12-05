@@ -113,7 +113,6 @@ main() {
     docker tag "rpgpunk:$short" rpgpunk:latest
     echo "$target" >"$STATE/deployed"
     rm -f "$STATE/failed"
-    RPGPUNK_TAG=$short compose up -d   # (re)start cloudflared if it is enabled and not running
     prune
     log "deployed $short"
     notify "deployed $short"

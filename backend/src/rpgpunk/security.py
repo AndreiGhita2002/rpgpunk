@@ -2,7 +2,7 @@
 
 Settings (env vars, read in ``create_app``; all off by default so dev and tests are unchanged):
 
-  RPGPUNK_BEHIND_PROXY=1     trust one hop of X-Forwarded-For/-Proto/-Host (Cloudflare Tunnel, Caddy, ...)
+  RPGPUNK_BEHIND_PROXY=1     trust one hop of X-Forwarded-For/-Proto/-Host (Tailscale Funnel, Caddy, ...)
                              so ``request.remote_addr`` is the player's IP (the login rate limit keys on it)
   RPGPUNK_SECURE_COOKIES=1   session cookie only over HTTPS, plus HSTS
   RPGPUNK_PUBLIC_URL=https://rpg.example.com   the only origin allowed to open a Socket.IO connection
