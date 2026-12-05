@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { api } from '../api'
-import type { BoardElement, CharacterSummary, Me, Resource, Stroke, User } from '../types'
+import type { BoardElement, CharacterSummary, Me, Resource, Stroke, TokenPreset, User } from '../types'
 import { RESOURCE_MIME, TOKEN_MIME, type Tool } from './Board'
 import GridMapView from '../map/GridMapView'
+import TokenDialog from './TokenDialog'
 
 interface Props {
   me: Me
@@ -18,6 +19,8 @@ interface Props {
   resources: Resource[]
   elements: BoardElement[]
   strokes: Stroke[]
+  /** DM: reusable NPC tokens for the NPCS tray */
+  tokenPresets: TokenPreset[]
   onOpenSheet: (characterId: string) => void
   /** open a grid map in the map maker */
   onEditMap: (resourceId: string) => void
@@ -108,6 +111,8 @@ function DmDock(p: Props) {
   })
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
+  // the + Token dialog: 'new', or a preset to edit
+  const [tokenDialog, setTokenDialog] = useState<TokenPreset | 'new' | null>(null)
 
   const toggleTray = () => {
     setOpen((o) => {
@@ -174,6 +179,17 @@ function DmDock(p: Props) {
             <>
               <Thumb kind="☠ ENEMY" color="var(--magenta)" name="token" title="enemy token: drag onto the board"
                 onDragStart={(e) => e.dataTransfer.setData(TOKEN_MIME, JSON.stringify({ kind: 'enemy' }))} />
+              {p.tokenPresets.map((t) => (
+                <Thumb key={t.id} kind="TOKEN" color={t.color} name={t.label || 'token'}
+                  preview={<span className="thumb-token-icon" style={{ color: t.color }} aria-hidden="true">{t.icon}</span>}
+                  title={`${t.label || 'NPC'} token: drag onto the board, double-click to edit`}
+                  onDragStart={(e) => e.dataTransfer.setData(TOKEN_MIME, JSON.stringify({ kind: 'enemy', label: t.label, icon: t.icon, color: t.color }))}
+                  onOpen={() => setTokenDialog(t)}>
+                  <button aria-label={`Edit token ${t.label || t.icon}`} title="edit token" onClick={() => setTokenDialog(t)}>✎</button>
+                  <button className="danger" aria-label={`Delete token ${t.label || t.icon}`} title="delete from the tray (placed ones stay)"
+                    onClick={() => confirm(`Delete the ${t.label || t.icon} token from the tray? Ones on the board stay.`) && api.deleteTokenPreset(t.id)}>✕</button>
+                </Thumb>
+              ))}
             </>
           )}
           {items.map((r) => {
@@ -213,6 +229,8 @@ function DmDock(p: Props) {
             )
           })}
           {tab === 'NPCS' && <button className="thumb thumb-new" onClick={newNpc}>+ NPC</button>}
+          {tab === 'NPCS' && <button className="thumb thumb-new thumb-new-token" onClick={() => setTokenDialog('new')}
+            title="a reusable NPC token: pick its icon and colour">+ Token</button>}
           {!items.length && tab !== 'NPCS' && tab !== 'PCS' && (
             <span className="hint dock-empty">
               {tab === 'MAPS' ? 'no maps yet — build one in MAP MAKER, or ⇪ upload an image to use as a map' : tab === 'DOCS' ? 'no documents yet — ⇪ upload a PDF' : 'no media yet — ⇪ upload images, gifs, video or audio'}
@@ -246,6 +264,7 @@ function DmDock(p: Props) {
         </div>
         <StrokeTools p={p} />
       </div>
+      {tokenDialog && <TokenDialog preset={tokenDialog === 'new' ? undefined : tokenDialog} onClose={() => setTokenDialog(null)} />}
     </nav>
   )
 }

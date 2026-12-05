@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError } from '../api'
 import { useSocket } from '../socket'
-import type { BoardElement, BoardSettings, CharacterSummary, LogMessage, Me, Resource, Rules, Stroke, User } from '../types'
+import type { BoardElement, BoardSettings, CharacterSummary, LogMessage, Me, Resource, Rules, Stroke, TokenPreset, User } from '../types'
 import Board, { type BoardPreview, type Tool } from '../components/Board'
 import Dock from '../components/Dock'
 import SheetDrawer from '../components/SheetDrawer'
@@ -44,6 +44,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   const [profileOpen, setProfileOpen] = useState(false)
   const [sheetId, setSheetId] = useState<string | null>(me.character_id)
   const [settings, setSettings] = useState<BoardSettings>({ snap_tokens: true })
+  const [tokenPresets, setTokenPresets] = useState<TokenPreset[]>([])
   // DM: the map maker, full screen (id null = a new map); a map to drop on the board once we're back
   const [mapMaker, setMapMaker] = useState<{ id: string | null } | null>(null)
   const [pendingPlace, setPendingPlace] = useState<Resource | null>(null)
@@ -68,6 +69,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
       setElements(b.elements)
       setStrokes(b.strokes)
       setSettings(b.settings)
+      setTokenPresets(b.token_presets ?? [])
     })
     api.log().then(setLog)
   }, [loadCharacters, loadResources])
@@ -96,6 +98,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
       'board:preview': ({ id, ...geo }: BoardPreview) => setElements((els) => els.map((el) => (el.id === id ? { ...el, ...geo } : el))),
       'board:strokes:cleared': () => setStrokes([]),
       'board:settings': setSettings,
+      'board:token-presets': setTokenPresets,
       'character:updated': ({ id, summary }: { id: string; summary: CharacterSummary }) => {
         bump(id)
         setCharacters((cs) => cs.map((c) => (c.id === id ? summary : c)))
@@ -238,6 +241,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
             resources={resources}
             elements={elements}
             strokes={strokes}
+            tokenPresets={tokenPresets}
             onOpenSheet={openSheet}
             onEditMap={(id) => setMapMaker({ id })}
           />

@@ -1,5 +1,5 @@
 import type {
-  BoardElement, BoardSettings, CharacterSummary, ImportResult, LogMessage, Me, Resource, Rules, Sheet, SheetEdit, Stroke, User,
+  BoardElement, BoardSettings, CharacterSummary, ImportResult, LogMessage, Me, Resource, Rules, Sheet, SheetEdit, Stroke, TokenPreset, User,
 } from './types'
 import type { GridMap } from './map/grid'
 
@@ -88,12 +88,16 @@ export const api = {
   saveMap: (id: string, name: string, grid: GridMap) => put<Resource>(`/api/maps/${id}`, { name, grid }),
 
   // board
-  board: () => get<{ elements: BoardElement[]; strokes: Stroke[]; settings: BoardSettings }>('/api/board'),
+  /** ``token_presets`` comes for the DM only */
+  board: () => get<{ elements: BoardElement[]; strokes: Stroke[]; settings: BoardSettings; token_presets?: TokenPreset[] }>('/api/board'),
   boardSettings: (fields: Partial<BoardSettings>) => patch<BoardSettings>('/api/board/settings', fields),
   placeElement: (resource_id: string, x: number, y: number) =>
     post<BoardElement>('/api/board/elements', { resource_id, x, y }),
-  placeToken: (token: { kind: 'pc' | 'enemy'; user_id?: string; label?: string }, x: number, y: number) =>
+  placeToken: (token: { kind: 'pc' | 'enemy'; user_id?: string; label?: string; icon?: string; color?: string }, x: number, y: number) =>
     post<BoardElement>('/api/board/elements', { token, x, y }),
+  createTokenPreset: (fields: Omit<TokenPreset, 'id'>) => post<TokenPreset>('/api/board/token-presets', fields),
+  editTokenPreset: (id: string, fields: Partial<Omit<TokenPreset, 'id'>>) => patch<TokenPreset>(`/api/board/token-presets/${id}`, fields),
+  deleteTokenPreset: (id: string) => del(`/api/board/token-presets/${id}`),
   updateElement: (id: string, fields: Partial<Pick<BoardElement, 'x' | 'y' | 'w' | 'h' | 'rotation' | 'page' | 'hidden'>> & { z?: number | 'top' | 'bottom' | 'up' | 'down' }) =>
     patch<BoardElement>(`/api/board/elements/${id}`, fields),
   deleteElement: (id: string) => del(`/api/board/elements/${id}`),

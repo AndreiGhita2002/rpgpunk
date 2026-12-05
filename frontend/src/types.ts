@@ -124,6 +124,17 @@ export interface BoardToken {
   portrait?: string | null
   /** pc tokens: the character's HP, for the health bar (null without a finished sheet) */
   hp?: { current: number; max: number; seriously_wounded: number } | null
+  /** enemy tokens: their own glyph (any unicode, e.g. an emoji; default ☠) and #rrggbb colour */
+  icon?: string
+  color?: string
+}
+
+/** DM: a reusable NPC token in the NPCS tray (made with + Token) */
+export interface TokenPreset {
+  id: string
+  label: string
+  icon: string
+  color: string
 }
 
 export interface BoardElement {

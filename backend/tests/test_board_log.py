@@ -320,3 +320,33 @@ def test_map_flag(dm):
 def socketio_client(app, client):
     from rpgpunk.realtime import socketio
     return socketio.test_client(app, flask_test_client=client)
+
+
+def test_token_presets_and_custom_enemy_tokens(dm, player, sio):
+    # enemy tokens can carry any unicode icon and a colour; junk is dropped
+    t = dm.post("/api/board/elements", json={"token": {"kind": "enemy", "label": "drone", "icon": " 🛸 ", "color": "#00F0FF"},
+                                             "x": 0, "y": 0}).json["token"]
+    assert t == {"kind": "enemy", "label": "drone", "icon": "🛸", "color": "#00f0ff"}
+    t = dm.post("/api/board/elements", json={"token": {"kind": "enemy", "icon": "", "color": "red"}, "x": 0, "y": 0}).json["token"]
+    assert t == {"kind": "enemy", "label": ""}
+
+    # presets: DM only; players never see them
+    assert player.post("/api/board/token-presets", json={"icon": "🐀", "color": "#05ffa1"}).status_code == 403
+    assert player.get("/api/board/token-presets").status_code == 403
+    assert "token_presets" not in player.get("/api/board").json
+    assert dm.post("/api/board/token-presets", json={"color": "#05ffa1"}).status_code == 400
+    assert dm.post("/api/board/token-presets", json={"icon": "🐀"}).status_code == 400
+    sio.get_received()
+    family = "👨‍👩‍👧‍👦"
+    p = dm.post("/api/board/token-presets", json={"label": "rat", "icon": family, "color": "#05ffa1"})
+    assert p.status_code == 201
+    p = p.json
+    assert p["icon"] == family and p["label"] == "rat"
+    assert not [e for e in sio.get_received() if e["name"] == "board:token-presets"]  # sio is the player's
+    assert dm.get("/api/board").json["token_presets"] == [p]
+
+    edited = dm.patch(f"/api/board/token-presets/{p['id']}", json={"icon": "🐀", "color": "nope"}).json
+    assert edited == {**p, "icon": "🐀"}
+    assert dm.patch("/api/board/token-presets/nope", json={}).status_code == 404
+    assert dm.delete(f"/api/board/token-presets/{p['id']}").status_code == 200
+    assert dm.get("/api/board/token-presets").json == []

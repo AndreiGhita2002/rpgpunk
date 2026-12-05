@@ -12,7 +12,7 @@ export type Tool = 'draw' | 'grab' | 'resize' | 'rotate' | 'delete'
 /** The world is WORLD x WORLD px; element coordinates are world coordinates. */
 export const WORLD = 8000
 export const RESOURCE_MIME = 'application/x-rpgpunk-resource'
-/** JSON ``{kind: 'pc' | 'enemy' | 'sheet', user_id?, character_id?}`` */
+/** JSON ``{kind: 'pc' | 'enemy' | 'sheet', user_id?, character_id?, label?, icon?, color?}`` */
 export const TOKEN_MIME = 'application/x-rpgpunk-token'
 
 const MIN_ZOOM = 0.25
@@ -345,7 +345,8 @@ export default function Board(props: Props) {
     : el.token?.kind === 'pc' ? users.find((u) => u.id === el.token!.user_id)?.character_id ?? undefined : undefined
   const tokenPlayerId = (el: BoardElement) => el.token?.kind === 'pc' ? el.token.user_id
     : el.token?.sheet_kind === 'pc' ? el.token.owner_id ?? undefined : undefined
-  const tokenColorOf = (el: BoardElement) => el.token?.kind === 'enemy' || (el.token?.kind === 'sheet' && el.token.sheet_kind !== 'pc')
+  const tokenColorOf = (el: BoardElement) => el.token?.kind === 'enemy' ? el.token.color ?? 'var(--magenta)'
+    : el.token?.kind === 'sheet' && el.token.sheet_kind !== 'pc'
     ? 'var(--magenta)' : userColor(tokenPlayerId(el))
   const onElementDown = (e: React.PointerEvent, el: BoardElement) => {
     if (e.button !== 0 || spaceHeld) return
@@ -712,7 +713,12 @@ function ElementContent({ el, isDm, tokenColor, tokenName, where, version, onPag
         </div>
       )
     }
-    return <div className="token token-enemy" title={`${t.label || 'enemy'} · ${where}`} style={{ fontSize: Math.min(el.w, el.h) * 0.55 }}>☠</div>
+    return (
+      <div className={`token token-enemy ${t.icon ? 'token-custom' : ''}`} title={`${t.label || 'enemy'} · ${where}`}
+        style={{ fontSize: Math.min(el.w, el.h) * 0.55, ...(t.color ? { borderColor: t.color, color: t.color } : {}) }}>
+        {t.icon || '☠'}
+      </div>
+    )
   }
   const r = el.resource
   if (!r) return <div className="element-missing">missing resource</div>

@@ -447,6 +447,9 @@ button.skill-row:disabled { opacity: 1; cursor: default; }
 .thumb-actions button { min-height: 0; width: 20px; height: 20px; padding: 0; font-size: 11px; background: var(--bg); border: 1px solid var(--line); }
 .thumb-actions button.danger { color: var(--magenta); }
 button.thumb-new { align-items: center; justify-content: center; color: var(--green); border-style: dashed; cursor: pointer; font-size: 12px; }
+.token-dialog-icon { font-size: 18px; }
+.token-dialog-glyph { background: var(--cell); border: 1px solid var(--line); }
+.token-dialog-glyph.on { border-color: var(--yellow); }
 .dock-empty { align-self: center; padding: 0 6px; }
 .dock-error { color: var(--magenta); font-size: 12px; align-self: center; }
 

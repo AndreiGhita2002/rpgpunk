@@ -1,6 +1,8 @@
 """The shared main board: placed game elements (DM-controlled) and freehand strokes (everyone).
 
-Elements either show a resource (``resource_id``) or are a token (``token: {kind: pc|enemy}``).
+Elements either show a resource (``resource_id``) or are a token (``token: {kind: pc|enemy|sheet}``).
+``enemy`` tokens may carry their own ``icon`` (any short unicode, e.g. an emoji) and ``color``; the DM
+keeps reusable ones as token presets (``/board/token-presets``) in the NPCS tray.
 ``hidden`` elements exist for the DM only: players never receive them, and un-hiding one
 reaches players as if it had just been placed.
 
@@ -37,11 +39,39 @@ TOKEN_SIZE = 32.0  # one board grid cell
 CELL = 32
 SETTINGS_ID = "board"
 DEFAULT_SETTINGS = {"snap_tokens": True}
+PRESETS_ID = "token_presets"
+MAX_ICON = 16  # code points: room for ZWJ emoji sequences
+MAX_PRESETS = 200
 
 
 def board_settings(store) -> dict:
     doc = store.settings.get(SETTINGS_ID) or {}
     return {k: doc.get(k, v) for k, v in DEFAULT_SETTINGS.items()}
+
+
+def token_look(data: dict) -> dict:
+    """The optional ``icon`` / ``color`` of an enemy token (anything else about them is dropped)."""
+    out = {}
+    icon = data.get("icon")
+    if isinstance(icon, str) and icon.strip():
+        out["icon"] = icon.strip()[:MAX_ICON]
+    color = data.get("color")
+    if isinstance(color, str) and HEX_COLOR.match(color):
+        out["color"] = color.lower()
+    return out
+
+
+def token_presets(store) -> list[dict]:
+    return (store.settings.get(PRESETS_ID) or {}).get("presets", [])
+
+
+def save_token_presets(store, presets: list[dict]) -> list[dict]:
+    if store.settings.get(PRESETS_ID):
+        store.settings.update(PRESETS_ID, {"presets": presets})
+    else:
+        store.settings.insert({"id": PRESETS_ID, "presets": presets})
+    emit_dm("board:token-presets", presets)
+    return presets
 
 
 def snap(v: float) -> float:
@@ -261,7 +291,13 @@ def get_board():
         (e for e in store.board_elements.all() if visible(g.user, e)), key=lambda e: e.get("z", 0)
     )
     strokes = sorted(store.strokes.all(), key=lambda s: s.get("ts", 0))
-    return jsonify(elements=[element_out(store, e, bool(g.user.get("is_dm"))) for e in els], strokes=strokes, settings=board_settings(store))
+    extra = {"token_presets": token_presets(store)} if g.user.get("is_dm") else {}
+    return jsonify(
+        elements=[element_out(store, e, bool(g.user.get("is_dm"))) for e in els],
+        strokes=strokes,
+        settings=board_settings(store),
+        **extra,
+    )
 
 
 @bp.patch("/board/settings")
@@ -280,12 +316,68 @@ def edit_settings():
     return jsonify(out)
 
 
+def preset_fields(data: dict, partial: bool) -> dict:
+    fields = token_look(data)
+    if "label" in data or not partial:
+        fields["label"] = str(data.get("label") or "").strip()[:40]
+    if not partial and "icon" not in fields:
+        abort(400, "icon must be some unicode, e.g. an emoji")
+    if not partial and "color" not in fields:
+        abort(400, "color must be #rrggbb")
+    return fields
+
+
+@bp.get("/board/token-presets")
+@dm_required
+def get_token_presets():
+    return jsonify(token_presets(get_store()))
+
+
+@bp.post("/board/token-presets")
+@dm_required
+def add_token_preset():
+    """Body: ``{label?, icon, color}``: a reusable NPC token for the NPCS tray (DM only)."""
+    store = get_store()
+    presets = token_presets(store)
+    if len(presets) >= MAX_PRESETS:
+        abort(400, f"at most {MAX_PRESETS} token presets")
+    preset = {"id": new_id(), **preset_fields(body(), partial=False)}
+    save_token_presets(store, [*presets, preset])
+    return jsonify(preset), 201
+
+
+@bp.patch("/board/token-presets/<preset_id>")
+@dm_required
+def edit_token_preset(preset_id: str):
+    """Body: any of ``label, icon, color``. Tokens already on the board keep their look."""
+    store = get_store()
+    presets = token_presets(store)
+    i = next((i for i, p in enumerate(presets) if p["id"] == preset_id), None)
+    if i is None:
+        abort(404, "no such token preset")
+    presets[i] = {**presets[i], **preset_fields(body(), partial=True)}
+    save_token_presets(store, presets)
+    return jsonify(presets[i])
+
+
+@bp.delete("/board/token-presets/<preset_id>")
+@dm_required
+def delete_token_preset(preset_id: str):
+    store = get_store()
+    presets = token_presets(store)
+    if not any(p["id"] == preset_id for p in presets):
+        abort(404, "no such token preset")
+    save_token_presets(store, [p for p in presets if p["id"] != preset_id])
+    return jsonify(ok=True)
+
+
 @bp.post("/board/elements")
 @dm_required
 def place():
     """Body: ``{resource_id, x, y, w?, h?, hidden?}`` or ``{token: {kind, user_id?, character_id?, label?}, x, y}``.
 
-    Tokens: ``pc`` is a square in that player's colour, ``enemy`` a skull square, ``sheet`` a square
+    Tokens: ``pc`` is a square in that player's colour, ``enemy`` a skull square (or its own ``icon`` in
+    its own ``color``), ``sheet`` a square
     for any character sheet (NPCs too; several may share one sheet). A player has one ``pc`` token:
     placing theirs again moves the existing one (200, not 201). A ``sheet`` token of a sheet that is a
     player's current character is that player's ``pc`` token.
@@ -306,8 +398,10 @@ def place():
     token = data.get("token")
     if token is not None:
         if not isinstance(token, dict) or token.get("kind") not in TOKEN_KINDS:
-            abort(400, "token.kind must be pc or enemy")
+            abort(400, "token.kind must be pc, enemy or sheet")
         t = {"kind": token["kind"], "label": str(token.get("label") or "")[:40]}
+        if t["kind"] == "enemy":
+            t |= token_look(token)
         if t["kind"] == "sheet":
             c = store.characters.get(token.get("character_id") or "")
             if not c:
