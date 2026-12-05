@@ -184,8 +184,8 @@ h1, h2, h3, h4 { font-family: var(--font-head); font-weight: 700; letter-spacing
 .npc-select.on { background: var(--magenta); color: var(--bg); }
 .sheet-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 6px 16px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .sheet-tools input[type=number] { width: 56px; padding: 2px 6px; }
-.sheet-tools button, .pdf-upload { font-size: 12px; padding: 3px 8px; min-height: 0; cursor: pointer; }
-.pdf-upload { border: 1px solid color-mix(in srgb, var(--cyan) 35%, transparent); color: var(--cyan); }
+.sheet-tools button, .sheet-import { font-size: 12px; padding: 3px 8px; min-height: 0; cursor: pointer; }
+.sheet-import { border: 1px solid color-mix(in srgb, var(--cyan) 35%, transparent); color: var(--cyan); }
 .drawer-empty { padding: 16px; }
 
 .sp-head { display: flex; gap: 12px; align-items: center; padding: 12px 16px 10px; border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }

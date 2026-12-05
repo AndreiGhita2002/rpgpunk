@@ -62,6 +62,8 @@ export const api = {
     post<Sheet>('/api/characters', fields),
   editCharacter: (id: string, changes: Change[]) => patch<Sheet>(`/api/characters/${id}`, { changes }),
   importPdf: (id: string, file: File) => request<ImportResult>('POST', `/api/characters/${id}/import-pdf`, form(file)),
+  /** a sheet document (or {sheet}); only the top-level keys given are replaced */
+  importJson: (id: string, doc: unknown) => post<Sheet>(`/api/characters/${id}/import-json`, doc),
   clearReview: (id: string) => del<Sheet>(`/api/characters/${id}/review`),
   history: (id: string) => get<SheetEdit[]>(`/api/characters/${id}/history`),
   undo: (id: string, editId?: string) => post<Sheet>(`/api/characters/${id}/undo`, editId ? { edit_id: editId } : {}),

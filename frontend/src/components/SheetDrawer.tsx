@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import type { CharacterSummary, Me, Rules, Sheet, User } from '../types'
+import ImportDialog from './ImportDialog'
 import SheetPanel, { type RollRequest } from './sheet/SheetPanel'
 
 /**
@@ -21,6 +22,7 @@ export default function SheetDrawer({ me, rules, users, characters, characterId,
   const [error, setError] = useState('')
   const [modifier, setModifier] = useState(0)
   const [hiddenNpcRolls, setHiddenNpcRolls] = useState(true)
+  const [importing, setImporting] = useState(false)
 
   useEffect(() => {
     setError('')
@@ -81,7 +83,7 @@ export default function SheetDrawer({ me, rules, users, characters, characterId,
           {me.is_dm && sheet.kind === 'npc' && (
             <label><input type="checkbox" checked={hiddenNpcRolls} onChange={(e) => setHiddenNpcRolls(e.target.checked)} /> hidden rolls</label>
           )}
-          {me.is_dm && <PdfImport sheet={sheet} onDone={setSheet} />}
+          {me.is_dm && <button className="sheet-import" onClick={() => setImporting(true)}>⇪ import</button>}
           {me.is_dm && (
             <button className="btn-danger" onClick={() => confirm(`Delete ${sheet.handle || 'this character'} permanently?`) && api.deleteCharacter(sheet.id).then(() => setCharacterId(null))}>
               delete
@@ -89,6 +91,7 @@ export default function SheetDrawer({ me, rules, users, characters, characterId,
           )}
         </div>
       )}
+      {importing && sheet && <ImportDialog sheet={sheet} onDone={setSheet} onClose={() => setImporting(false)} />}
       {error && <div className="alert alert-error">✕ {error}</div>}
       {sheet ? (
         <SheetPanel key={sheet.id} sheet={sheet} rules={rules} users={users} isDm={me.is_dm} onChange={onChange} onRoll={roll} />
@@ -96,30 +99,5 @@ export default function SheetDrawer({ me, rules, users, characters, characterId,
         <p className="hint drawer-empty">{me.is_dm ? 'pick a sheet above' : 'no sheet yet'}</p>
       )}
     </aside>
-  )
-}
-
-function PdfImport({ sheet, onDone }: { sheet: Sheet; onDone: (s: Sheet) => void }) {
-  const [error, setError] = useState('')
-  return (
-    <label className="pdf-upload" title={error}>
-      ⇪ import PDF
-      <input
-        type="file"
-        accept="application/pdf"
-        hidden
-        onChange={async (e) => {
-          const f = e.target.files?.[0]
-          e.target.value = ''
-          if (!f || !confirm('Overwrite this sheet with the PDF? (undoable — anything uncertain gets outlined for checking)')) return
-          try {
-            onDone((await api.importPdf(sheet.id, f)).sheet)
-          } catch (err) {
-            setError((err as Error).message)
-            alert((err as Error).message)
-          }
-        }}
-      />
-    </label>
   )
 }

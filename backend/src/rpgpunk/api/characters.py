@@ -7,6 +7,7 @@ from flask import Blueprint, abort, g, jsonify, request
 from .. import characters as model
 from .. import get_store
 from ..auth import login_required
+from ..json_import import JsonImportError, changes_from_json
 from ..pdf_import import PdfImportError, import_pdf
 from ..realtime import emit_all, emit_dm, emit_user
 from . import body
@@ -294,6 +295,30 @@ def import_character_pdf(character_id: str):
         flat=result.flat,
         values_read=result.values_read,
     )
+
+
+@bp.post("/characters/<character_id>/import-json")
+@login_required
+def import_character_json(character_id: str):
+    """Body: a sheet document (or ``{"sheet": {...}}``), e.g. pasted into the import dialog.
+
+    Replaces only the top-level keys given (see ``json_import``); one undoable edit. Clears the
+    review flags of the replaced sections.
+    """
+    store = get_store()
+    c = _load(character_id, edit=True)
+    try:
+        changes = changes_from_json(c, body())
+    except JsonImportError as e:
+        abort(400, str(e))
+    if not g.user.get("is_dm") and _touches_dm_notes(changes):
+        abort(403, "DM notes are for the DM")
+    if not changes:
+        return jsonify(_out(c))
+    applied = model.apply_changes(c, changes)
+    _record_edit(store, c, applied, source="json")
+    _clear_review(c, [a["path"] for a in applied])
+    return jsonify(_save_and_broadcast(store, c))
 
 
 @bp.get("/characters/<character_id>/history")
