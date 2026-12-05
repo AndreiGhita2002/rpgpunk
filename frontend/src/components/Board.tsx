@@ -27,6 +27,8 @@ const VIEW_KEY = 'rpgpunk.view'
 export interface View { x: number; y: number; zoom: number }
 
 export interface BoardPreview { id: string; x?: number; y?: number; w?: number; h?: number; rotation?: number }
+/** a ruler as everyone else sees it: two board-grid cells (relayed by the server, never stored) */
+export interface SharedRuler { a: [number, number]; b: [number, number] }
 
 interface Props {
   me: Me
@@ -47,6 +49,10 @@ interface Props {
   onOpenSheet: (characterId: string) => void
   /** live geometry while the DM drags (relayed by the server, never stored) */
   emitPreview: (p: BoardPreview) => void
+  /** everyone else's rulers, by user id */
+  rulers: Record<string, SharedRuler>
+  /** share this viewer's ruler (null: put away) */
+  emitRuler: (r: SharedRuler | null) => void
   /** show the faint board grid lines (snapping applies either way) */
   showGrid: boolean
   /** tokens dropped on a grid map land in the centre of a cell */
@@ -161,7 +167,7 @@ const INTERACTIVE = 'button, input, select, textarea, a, video, audio, iframe, .
  */
 export default function Board(props: Props) {
   const { me, users, characters, elements, strokes, tool, setTool, selectedId, setSelectedId, drawColor, drawWidth, characterVersion, setElements, onOpenSheet, emitPreview } = props
-  const { showGrid, snapTokens, pendingPlace, onPlaced, onEditMap } = props
+  const { showGrid, snapTokens, pendingPlace, onPlaced, onEditMap, rulers, emitRuler } = props
   // while dragging: what's moving, where a map will land, which map cell a token will land in
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [mapGhost, setMapGhost] = useState<{ x: number; y: number; w: number; h: number; z: number } | null>(null)
@@ -170,8 +176,11 @@ export default function Board(props: Props) {
   const [view, setViewState] = useState<View>(loadView)
   const viewRef = useRef(view)
   const [drawing, setDrawing] = useState<[number, number][] | null>(null)
-  // the ruler: this viewer's own measurement, cell to cell (not shared)
+  // the ruler: this viewer's own measurement, cell to cell; everyone else sees it too
   const [ruler, setRuler] = useState<Ruler | null>(null)
+  const sentRuler = useRef('null')
+  const emitRulerRef = useRef(emitRuler)
+  emitRulerRef.current = emitRuler
   const [spaceHeld, setSpaceHeld] = useState(false)
   const [panning, setPanning] = useState(false)
   const drag = useRef<Drag | null>(null)
@@ -195,6 +204,17 @@ export default function Board(props: Props) {
   useEffect(() => {
     if (tool !== 'ruler') setRuler(null)
   }, [tool])
+  // share it whenever its cells change (a zero-length one isn't worth showing anyone)
+  useEffect(() => {
+    const shared = ruler && (ruler.a[0] !== ruler.b[0] || ruler.a[1] !== ruler.b[1]) ? { a: ruler.a, b: ruler.b } : null
+    const key = JSON.stringify(shared)
+    if (key === sentRuler.current) return
+    sentRuler.current = key
+    emitRulerRef.current(shared)
+  }, [ruler])
+  useEffect(() => () => {
+    if (sentRuler.current !== 'null') emitRulerRef.current(null)
+  }, [])
 
   // selection only lives while a selecting tool is in hand
   useEffect(() => {
@@ -653,6 +673,10 @@ export default function Board(props: Props) {
           onPointerUp={onRulerUp}
           onPointerCancel={onRulerUp}
         >
+          {Object.entries(rulers).filter(([uid]) => uid !== me.id).map(([uid, r]) => (
+            <RulerMark key={uid} ruler={{ ...r, live: false }} elements={elements} zoom={view.zoom}
+              color={userColor(uid)} name={users.find((u) => u.id === uid)?.name || (users.find((u) => u.id === uid)?.is_dm ? 'DM' : '?')} />
+          ))}
           {ruler && <RulerMark ruler={ruler} elements={elements} zoom={view.zoom} />}
         </svg>
       </div>
@@ -672,7 +696,14 @@ export default function Board(props: Props) {
 }
 
 /** A measurement: both tiles outlined, a line between their centres, and the distance. */
-function RulerMark({ ruler, elements, zoom }: { ruler: Ruler; elements: BoardElement[]; zoom: number }) {
+function RulerMark({ ruler, elements, zoom, color, name }: {
+  ruler: Ruler
+  elements: BoardElement[]
+  zoom: number
+  /** someone else's ruler: their colour and name */
+  color?: string
+  name?: string
+}) {
   const { a, b } = ruler
   const [ax, ay] = cellCentre(a), [bx, by] = cellCentre(b)
   const n = squaresBetween(a, b)
@@ -680,13 +711,14 @@ function RulerMark({ ruler, elements, zoom }: { ruler: Ruler; elements: BoardEle
   const ma = mapCellAt(elements, ax, ay), mb = mapCellAt(elements, bx, by)
   const tiles = ma && mb && ma.el.id === mb.el.id ? `${cellLabel(ma.c, ma.r)} → ${cellLabel(mb.c, mb.r)}` : ''
   const k = 1 / zoom // keep strokes and text the same size on screen
-  const label = `${n} sq · ${n * METRES_PER_CELL} m`
+  const label = `${name ? `${name}: ` : ''}${n} sq · ${n * METRES_PER_CELL} m`
   // the label sits past the end tile, on the side away from the start
   const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1
   const lx = bx + (dx / len) * (CELL * 0.6 + 6 * k), ly = by + (dy / len) * (CELL * 0.6 + 6 * k)
   const anchor = Math.abs(dx) < 1 ? 'middle' : dx > 0 ? 'start' : 'end'
   return (
-    <g className={`ruler ${ruler.live ? 'is-live' : ''}`} role="img" aria-label={`Distance: ${label}${tiles ? `, ${tiles}` : ''}`}>
+    <g className={`ruler ${ruler.live ? 'is-live' : ''} ${name ? 'ruler-other' : 'ruler-mine'}`}
+      style={color ? ({ '--ruler': color } as React.CSSProperties) : undefined} role="img" aria-label={`Distance: ${label}${tiles ? `, ${tiles}` : ''}`}>
       <title>{`${label}${tiles ? ` · ${tiles}` : ''} (a diagonal step counts as one square)`}</title>
       {[a, b].map(([c, r], i) => (
         <rect key={i} className="ruler-cell" x={c * CELL} y={r * CELL} width={CELL} height={CELL} strokeWidth={2 * k} />

@@ -1,9 +1,10 @@
 """Socket.IO push channel.
 
 Clients never mutate state over the socket: all writes go through the REST API, which then
-broadcasts what changed. The one client -> server event is ``board:preview``: the DM's element
-geometry (or a player's own token) while dragging (~20/s), relayed to the other clients and never
-stored; the drop is a normal PATCH.
+broadcasts what changed. Two client -> server events are relayed to the other clients and never
+stored: ``board:preview``, the DM's element geometry (or a player's own token) while dragging
+(~20/s; the drop is a normal PATCH), and ``board:ruler``, anyone's ruler (two board-grid cells,
+or null once it's put away).
 
 Rooms: ``all`` (everyone), ``dm`` (DM accounts), ``players`` (non-DM), ``user:<id>``.
 """
@@ -67,6 +68,8 @@ def _register_handlers() -> None:
             still_online = uid in _sids.values()
         if uid:
             _touch(uid)
+            # a ruler doesn't outlive its socket
+            socketio.emit("board:ruler", {"user_id": uid, "a": None, "b": None}, to="all")
             if not still_online:
                 emit_all("presence", {"user_id": uid, "online": False})
 
@@ -95,6 +98,30 @@ def _register_handlers() -> None:
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 out[k] = float(v)
         socketio.emit("board:preview", out, to="dm" if el.get("hidden") else "all", skip_sid=request.sid)
+
+
+    @socketio.on("board:ruler")
+    def on_board_ruler(data=None):
+        """``{a: [c, r], b: [c, r]}`` (board-grid cells) while measuring, ``null`` / no cells when done."""
+        with _lock:
+            uid = _sids.get(request.sid)
+        if not uid:
+            return
+        data = data if isinstance(data, dict) else {}
+        a, b = _cell(data.get("a")), _cell(data.get("b"))
+        out = {"user_id": uid, "a": a, "b": b} if a and b else {"user_id": uid, "a": None, "b": None}
+        socketio.emit("board:ruler", out, to="all", skip_sid=request.sid)
+
+
+MAX_CELL = 1000  # the board is 8000 px of 32 px cells: 250 a side, with room to spare
+
+
+def _cell(v) -> list[int] | None:
+    if not isinstance(v, (list, tuple)) or len(v) != 2:
+        return None
+    if not all(isinstance(n, int) and not isinstance(n, bool) and -MAX_CELL <= n <= MAX_CELL for n in v):
+        return None
+    return [v[0], v[1]]
 
 
 _register_handlers()

@@ -549,10 +549,11 @@ button.thumb-new { align-items: center; justify-content: center; color: var(--gr
 }
 .map-ghost { border: 2px dashed var(--cyan); background: color-mix(in srgb, var(--cyan) 5%, transparent); }
 .cell-ghost { border: 2px solid var(--yellow); background: color-mix(in srgb, var(--yellow) 12%, transparent); }
-.ruler-cell { fill: color-mix(in srgb, var(--cyan) 14%, transparent); stroke: var(--cyan); }
-.ruler-line { stroke: var(--cyan); }
-.ruler-end { fill: var(--cyan); }
-.ruler-label { fill: var(--cyan); stroke: var(--bg); paint-order: stroke; font-family: var(--font-head); font-weight: 700; letter-spacing: 1px; }
+.ruler { --ruler: var(--cyan); }
+.ruler-cell { fill: color-mix(in srgb, var(--ruler) 14%, transparent); stroke: var(--ruler); }
+.ruler-line { stroke: var(--ruler); }
+.ruler-end { fill: var(--ruler); }
+.ruler-label { fill: var(--ruler); stroke: var(--bg); paint-order: stroke; font-family: var(--font-head); font-weight: 700; letter-spacing: 1px; }
 .ruler-tiles { fill: var(--text); font-weight: 400; }
 .board-element.is-dragging .token { filter: drop-shadow(0 0 6px var(--glow)); }
 .topbar-toggle { font-size: 13px; color: var(--muted); border: 1px solid var(--line); padding: 6px 10px; min-height: 36px; box-sizing: border-box; }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError } from '../api'
 import { useSocket } from '../socket'
 import type { BoardElement, BoardSettings, CharacterSummary, LogMessage, Me, Resource, Rules, Stroke, TokenPreset, User } from '../types'
-import Board, { type BoardPreview, type Tool } from '../components/Board'
+import Board, { type BoardPreview, type SharedRuler, type Tool } from '../components/Board'
 import Dock from '../components/Dock'
 import SheetDrawer from '../components/SheetDrawer'
 import LogDrawer from '../components/LogDrawer'
@@ -45,6 +45,8 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   const [sheetId, setSheetId] = useState<string | null>(me.character_id)
   const [settings, setSettings] = useState<BoardSettings>({ snap_tokens: true })
   const [tokenPresets, setTokenPresets] = useState<TokenPreset[]>([])
+  // everyone else's rulers, live over the socket
+  const [rulers, setRulers] = useState<Record<string, SharedRuler>>({})
   // DM: the map maker, full screen (id null = a new map); a map to drop on the board once we're back
   const [mapMaker, setMapMaker] = useState<{ id: string | null } | null>(null)
   const [pendingPlace, setPendingPlace] = useState<Resource | null>(null)
@@ -99,6 +101,14 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
       'board:strokes:cleared': () => setStrokes([]),
       'board:settings': setSettings,
       'board:token-presets': setTokenPresets,
+      // someone's ruler moved (no cells: they put it away)
+      'board:ruler': ({ user_id, a, b }: { user_id: string; a: SharedRuler['a'] | null; b: SharedRuler['b'] | null }) =>
+        setRulers((rs) => {
+          const next = { ...rs }
+          if (a && b) next[user_id] = { a, b }
+          else delete next[user_id]
+          return next
+        }),
       'character:updated': ({ id, summary }: { id: string; summary: CharacterSummary }) => {
         bump(id)
         setCharacters((cs) => cs.map((c) => (c.id === id ? summary : c)))
@@ -126,7 +136,10 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
       presence: ({ user_id, online }: { user_id: string; online: boolean }) =>
         setUsers((us) => us.map((u) => (u.id === user_id ? { ...u, online, last_seen_at: Date.now() / 1000 } : u))),
     },
-    loadAll,
+    () => {
+      setRulers({}) // whoever was measuring when we dropped may have stopped since
+      loadAll()
+    },
     // dropped by the server: if our session is gone (token re-issued), back to the login screen
     () => api.me().catch((e) => e instanceof ApiError && e.status === 401 && onLogout()),
   )
@@ -221,6 +234,8 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
             setElements={setElements}
             onOpenSheet={openSheet}
             emitPreview={(p) => emit('board:preview', p)}
+            rulers={rulers}
+            emitRuler={(r) => emit('board:ruler', r)}
             showGrid={showGrid}
             snapTokens={settings.snap_tokens}
             pendingPlace={pendingPlace}

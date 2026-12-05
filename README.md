@@ -70,8 +70,8 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   DM sees every PC sheet under PCS, including characters still in creation (marked DRAFT, not placeable).
   `hidden` elements go to the DM only; un-hiding one reaches players as if just placed. `z: "up"|"down"`
   moves one place and renumbers the stack. Keys (board or dock focused, never while typing): D draw,
-  M ruler (everyone; drag tile to tile for squares and metres, a diagonal step is one square; only you
-  see it), G grab, R resize (Shift keeps the shape), T rotate, X delete tool / delete selection, ] [ forward/back
+  M ruler (everyone; drag tile to tile for squares and metres, a diagonal step is one square; everyone
+  sees it live in your colour, relayed over the socket as ``board:ruler`` and never stored), G grab, R resize (Shift keeps the shape), T rotate, X delete tool / delete selection, ] [ forward/back
   (Shift: to front/back), H hide, Esc deselect then drop the tool.
 - **Grid maps / map maker** (DM only; `api/maps.py`, `screens/MapMaker.tsx`, `map/`): MAP MAKER in the DM top bar opens a
   full-screen editor; a map is a `gridmap` resource (`map: true`, in the MAPS tab) whose `grid` holds `cols`×`rows`

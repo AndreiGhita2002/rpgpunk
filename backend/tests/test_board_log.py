@@ -350,3 +350,25 @@ def test_token_presets_and_custom_enemy_tokens(dm, player, sio):
     assert dm.patch("/api/board/token-presets/nope", json={}).status_code == 404
     assert dm.delete(f"/api/board/token-presets/{p['id']}").status_code == 200
     assert dm.get("/api/board/token-presets").json == []
+
+
+def test_rulers_are_relayed_not_stored(app, dm, player, sio):
+    from rpgpunk.realtime import socketio
+
+    dm_sio = socketio.test_client(app, flask_test_client=dm)
+    pid = player.get("/api/me").json["id"]
+    dm_sio.get_received()
+    rulers = lambda: [e["args"][0] for e in dm_sio.get_received() if e["name"] == "board:ruler"]  # noqa: E731
+
+    sio.emit("board:ruler", {"a": [1, 2], "b": [5, 4]})
+    assert rulers() == [{"user_id": pid, "a": [1, 2], "b": [5, 4]}]
+    assert not [e for e in sio.get_received() if e["name"] == "board:ruler"]  # not echoed back
+    # junk (or putting it away) clears it
+    for junk in (None, {"a": [1, 2]}, {"a": [1, True], "b": [0, 0]}, {"a": [1, 2.5], "b": [0, 0]}, {"a": [1, 99999], "b": [0, 0]}):
+        sio.emit("board:ruler", junk)
+        assert rulers() == [{"user_id": pid, "a": None, "b": None}]
+    # a ruler goes away with its owner's socket
+    sio.emit("board:ruler", {"a": [0, 0], "b": [3, 3]})
+    rulers()
+    sio.disconnect()
+    assert {"user_id": pid, "a": None, "b": None} in rulers()
