@@ -48,7 +48,8 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   // everyone else's rulers, live over the socket
   const [rulers, setRulers] = useState<Record<string, SharedRuler>>({})
   // DM: the map maker, full screen (id null = a new map); a map to drop on the board once we're back
-  const [mapMaker, setMapMaker] = useState<{ id: string | null } | null>(null)
+  // n: a fresh map maker even when opening the same id again (e.g. new → new)
+  const [mapMaker, setMapMaker] = useState<{ id: string | null; n?: number } | null>(null)
   const [pendingPlace, setPendingPlace] = useState<Resource | null>(null)
   // board grid lines: a personal view setting (snapping applies either way)
   const [showGrid, setShowGrid] = useState(() => {
@@ -155,10 +156,11 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   if (mapMaker && me.is_dm) {
     return (
       <MapMaker
-        key={mapMaker.id ?? 'new'}
+        key={`${mapMaker.id ?? 'new'}:${mapMaker.n ?? 0}`}
         resourceId={mapMaker.id}
         resources={resources}
         onClose={() => setMapMaker(null)}
+        onOpen={(id) => setMapMaker({ id, n: Date.now() })}
         onPlace={(r) => {
           setPendingPlace(r)
           setMapMaker(null)

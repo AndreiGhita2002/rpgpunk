@@ -82,7 +82,7 @@ function InkPicker({ value, onChange }: { value: string; onChange: (c: string) =
  * images, walls and doors on grid lines, and freehand ink; resize any time from an anchor; undo
  * everything. Saved maps live in the asset tray under MAPS.
  */
-export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
+export default function MapMaker({ resourceId, resources, onClose, onPlace, onOpen }: {
   /** null: a new map */
   resourceId: string | null
   /** the DM's asset library (for IMAGE mode) */
@@ -90,6 +90,8 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
   onClose: () => void
   /** saved, back to the board: drop it in the middle of the DM's view */
   onPlace: (map: Resource) => void
+  /** switch to another saved map (null: a new one) */
+  onOpen: (resourceId: string | null) => void
 }) {
   const [id, setId] = useState(resourceId)
   const [loading, setLoading] = useState(!!resourceId)
@@ -576,6 +578,12 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
     if (r) onPlace(r)
   }
   const back = () => (dirty ? setLeaving(true) : onClose())
+  const savedMaps = useMemo(() => resources.filter((r) => r.type === 'gridmap').sort((a, b) => a.name.localeCompare(b.name)), [resources])
+  const open = (target: string) => {
+    if (dirty && !confirm(`Leave ${name || 'this map'} without saving? Your changes will be lost.`)) return
+    finishEdit(false)
+    onOpen(target === 'new' ? null : target)
+  }
 
   // ---- what's under the cursor
   const hoverCell = hover && cellAt(map, hover[0], hover[1])
@@ -923,6 +931,14 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
 
         {/* ---- map settings */}
         <aside className="mm-settings" aria-label="Map settings">
+          <label className="mm-field mm-open">
+            <span className="mm-label">═ OPEN <span className="hint">· edit a saved map</span></span>
+            <select value={id ?? 'new'} aria-label="Open a saved map" onChange={(e) => open(e.target.value)}>
+              {!id && <option value="new">— this new map —</option>}
+              {savedMaps.map((r) => <option key={r.id} value={r.id}>{r.name}{r.grid ? ` · ${r.grid.cols}×${r.grid.rows}` : ''}</option>)}
+              {id && <option value="new">+ new map</option>}
+            </select>
+          </label>
           <label className="mm-field">
             <span className="mm-label">═ MAP</span>
             <input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} aria-label="Map name" />

@@ -337,6 +337,19 @@ export default function Board(props: Props) {
     setPanning(false)
   }
 
+  // Double-click an element: open its sheet, or (DM) edit a grid map. Handled here rather than on the
+  // element because a press that pans captures the pointer on the viewport, so the dblclick lands here.
+  const onViewportDoubleClick = (e: React.MouseEvent) => {
+    const hit = document.elementFromPoint(e.clientX, e.clientY)
+    if (!hit || hit.closest(INTERACTIVE)) return
+    const id = hit.closest('[data-element-id]')?.getAttribute('data-element-id')
+    const el = id && elements.find((x) => x.id === id)
+    if (!el) return
+    if (isGridMap(el) && isDm) onEditMap(el.resource!.id)
+    else if (el.resource?.type === 'sheet') onOpenSheet(el.resource.character_id!)
+    else if (tokenSheetId(el) && (isDm || ownsToken(el))) onOpenSheet(tokenSheetId(el)!)
+  }
+
   // ---- drawing (everyone)
   const onDrawDown = (e: React.PointerEvent) => {
     if (tool !== 'draw' || e.button !== 0 || spaceHeld) return
@@ -567,6 +580,7 @@ export default function Board(props: Props) {
       onPointerMove={onViewportMove}
       onPointerUp={onViewportUp}
       onPointerCancel={onViewportUp}
+      onDoubleClick={onViewportDoubleClick}
       onDragOver={onDragOver}
       onDrop={onDrop}
     >
@@ -601,15 +615,16 @@ export default function Board(props: Props) {
               onPointerDown={(e) => onElementDown(e, el)}
               onPointerMove={onElementMove}
               onPointerUp={onElementUp}
-              onDoubleClick={() => {
-                if (el.resource?.type === 'sheet') onOpenSheet(el.resource.character_id!)
-                else if (tokenSheetId(el) && (isDm || ownsToken(el))) onOpenSheet(tokenSheetId(el)!)
-              }}
             >
               {grid && (
-                <div className="gridmap-head">
+                // no room above a map at the top of the board: the tab goes just inside it
+                <div className={`gridmap-head ${el.y < 22 ? 'is-inside' : ''}`}>
                   <span>╔═ MAP :: {el.resource!.name.toUpperCase()} · {el.resource!.grid!.cols}×{el.resource!.grid!.rows}</span>
                   {isDm && <span className="map-z">z{el.z}</span>}
+                  {isDm && (
+                    <button className="gridmap-edit" title="edit in the map maker (or double-click the map)"
+                      onPointerDown={(e) => e.stopPropagation()} onClick={() => onEditMap(el.resource!.id)}>✎ EDIT</button>
+                  )}
                 </div>
               )}
               <div className="element-body">

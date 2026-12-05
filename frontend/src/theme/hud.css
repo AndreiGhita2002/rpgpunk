@@ -419,6 +419,8 @@ button.skill-row:disabled { opacity: 1; cursor: default; }
 .map-frame { border: 1px solid var(--cyan); background: #0b1420; box-sizing: border-box; }
 .map-head { color: var(--cyan); padding: 4px 10px; background: color-mix(in srgb, var(--cyan) 13%, transparent); }
 .map-z { color: var(--muted); padding-left: 8px; }
+.gridmap-edit { background: none; color: var(--cyan); border: 1px solid var(--cyan); cursor: pointer; }
+.gridmap-edit:hover { background: color-mix(in srgb, var(--cyan) 20%, transparent); }
 .token-pc { border: 2px solid; background: var(--bg); font-family: var(--font-head); font-weight: 700; }
 .token-hp { background: color-mix(in srgb, var(--magenta) 30%, var(--bg)); border-top: 1px solid var(--bg); }
 .hp-ok .token-hp > span { background: var(--green); }

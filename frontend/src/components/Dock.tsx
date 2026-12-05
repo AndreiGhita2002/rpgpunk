@@ -204,7 +204,7 @@ function DmDock(p: Props) {
                 preview={r.grid && <GridMapView map={r.grid} className="thumb-map" />}
                 title={ch?.draft
                   ? `${r.name}: still being created by ${owner?.name ?? 'its player'} — double-click to open; it can go on the board once they're done`
-                  : `${r.name}: drag onto the board${r.type === 'sheet' ? ', double-click to open' : ''}`}
+                  : `${r.name}: drag onto the board${r.type === 'sheet' ? ', double-click to open' : r.type === 'gridmap' ? ', double-click to edit' : ''}`}
                 onDragStart={(e) => (ch?.draft ? e.preventDefault() : e.dataTransfer.setData(RESOURCE_MIME, r.id))}
                 onOpen={r.type === 'sheet' ? () => p.onOpenSheet(r.character_id!) : r.type === 'gridmap' ? () => p.onEditMap(r.id) : undefined}>
                 {r.type === 'sheet' ? (
