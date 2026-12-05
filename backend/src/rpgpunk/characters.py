@@ -9,6 +9,7 @@ value so it can be undone.
 from __future__ import annotations
 
 import copy
+import re
 import time
 from typing import Any
 
@@ -101,7 +102,7 @@ def blank_cyberware() -> dict:
     return {"name": "", "data": "", "hl": 0}
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def migrate_sheet(sheet: dict) -> bool:
@@ -110,9 +111,51 @@ def migrate_sheet(sheet: dict) -> bool:
     v2 (2026-12): lifepath becomes a prompt/answer list; friends, love_affairs and enemies merge
     into a tagged ``people`` list; new fields backstory, leads, dm_notes, deck, armor sp_current,
     gear qty, cyberware hl, weapon mag/skill.
+    v3 (2026-12): weapons without a skill get one guessed from their name, and a bare damage
+    number (the paper sheet's "2") becomes "2d6", so their ATK / DMG buttons can roll.
     """
-    if sheet.get("schema", 1) >= SCHEMA_VERSION:
+    schema = sheet.get("schema", 1)
+    if schema >= SCHEMA_VERSION:
         return False
+    if schema < 2:
+        _to_v2(sheet)
+    for w in sheet.get("weapons") or []:
+        if isinstance(w, dict):
+            fill_weapon(w)
+    sheet["schema"] = SCHEMA_VERSION
+    return True
+
+
+# Cyberpunk RED weapon types → the skill that attacks with them; first match wins.
+_WEAPON_SKILLS = [
+    (re.compile(r"launcher|rocket|flamethrower|missile"), "heavy_weapons"),
+    (re.compile(r"\bbows?\b|crossbow"), "archery"),
+    (re.compile(r"rifle|shotgun|carbine"), "shoulder_arms"),
+    (re.compile(r"pistol|handgun|revolver|\bsmg\b|sub-?machine"), "handgun"),
+    (re.compile(r"melee|knife|blade|sword|katana|machete|\baxe\b|club|baton|\bbat\b"), "melee_weapon"),
+]
+
+
+def guess_weapon_skill(*texts: str) -> str:
+    """The attack skill for a weapon, from its name (then its notes); "" when nothing matches."""
+    for text in texts:
+        low = (text or "").lower()
+        for pattern, skill in _WEAPON_SKILLS:
+            if pattern.search(low):
+                return skill
+    return ""
+
+
+def fill_weapon(w: dict) -> None:
+    """Guess a missing skill and turn a bare damage number into d6s (all RED damage is d6)."""
+    if not w.get("skill"):
+        w["skill"] = guess_weapon_skill(str(w.get("name") or ""), str(w.get("notes") or ""))
+    m = re.fullmatch(r"\s*(\d+)\s*", str(w.get("dmg") or ""))
+    if m and int(m.group(1)) > 0:
+        w["dmg"] = f"{int(m.group(1))}d6"
+
+
+def _to_v2(sheet: dict) -> None:
     names = dict(rules.LIFEPATH_FIELDS)
     lp = sheet.get("lifepath")
     if isinstance(lp, dict):
@@ -155,8 +198,6 @@ def migrate_sheet(sheet: dict) -> bool:
         for slot in (sec or {}).get("slots") or []:
             if isinstance(slot, dict):
                 slot.setdefault("hl", 0)
-    sheet["schema"] = SCHEMA_VERSION
-    return True
 
 
 def migrate_all(store) -> int:

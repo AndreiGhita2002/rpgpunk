@@ -133,6 +133,24 @@ def test_migrate_v1_sheet():
     assert old["armor"]["body"]["sp_current"] == 7 and old["gear"][0]["qty"] == ""
     assert old["weapons"][0]["mag"] == "" and old["cyberware"]["internal"]["slots"][0]["hl"] == 0
     assert old["dm_notes"] == "" and old["leads"] == [] and old["deck"] == {"slots": 0, "programs": []}
+    assert old["weapons"][0]["skill"] == "handgun"
+
+
+def test_migrate_v2_weapons_get_skill_and_dice():
+    from rpgpunk.characters import migrate_sheet
+
+    sheet = {"schema": 2, "weapons": [
+        {"name": "Light Melee Weapon", "dmg": "1", "skill": ""},
+        {"name": "SMG", "dmg": " 2 ", "skill": ""},
+        {"name": "Malorian Arms 3516", "dmg": "4d6", "notes": "Very Heavy Pistol", "skill": ""},
+        {"name": "Grenade Launcher", "dmg": "6d6", "skill": ""},
+        {"name": "Assault Rifle", "dmg": "5d6", "skill": "autofire"},  # a chosen skill stays
+        {"name": "Cyberdeck", "dmg": "", "skill": ""},
+    ]}
+    assert migrate_sheet(sheet) and sheet["schema"] == 3
+    got = [(w["skill"], w["dmg"]) for w in sheet["weapons"]]
+    assert got == [("melee_weapon", "1d6"), ("handgun", "2d6"), ("handgun", "4d6"),
+                   ("heavy_weapons", "6d6"), ("autofire", "5d6"), ("", "")]
 
 
 def test_dm_notes_hidden_from_players(app, store, dm, make_player):
