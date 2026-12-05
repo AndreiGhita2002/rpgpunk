@@ -7,6 +7,7 @@ import Dock from '../components/Dock'
 import SheetDrawer from '../components/SheetDrawer'
 import LogDrawer from '../components/LogDrawer'
 import CrewDialog from '../components/CrewDialog'
+import ImportDialog from '../components/ImportDialog'
 import { DoubleFrame, Wordmark } from '../theme/primitives'
 import { ProfileForm } from './ProfileSetup'
 import MapMaker from './MapMaker'
@@ -39,6 +40,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   const [sheetOpen, setSheetOpen] = useState(true)
   const [logOpen, setLogOpen] = useState(true)
   const [adminOpen, setAdminOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [sheetId, setSheetId] = useState<string | null>(me.character_id)
   const [settings, setSettings] = useState<BoardSettings>({ snap_tokens: true })
@@ -176,6 +178,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
                   onChange={(e) => api.boardSettings({ snap_tokens: e.target.checked }).then(setSettings)} /> snap tokens to map
               </label>
               <button className="mapmaker-btn" onClick={() => setMapMaker({ id: null })}>MAP MAKER</button>
+              <button className="import-pc-btn" onClick={() => setImportOpen(true)}>IMPORT PC</button>
               <button className="crew-btn" onClick={() => setAdminOpen(true)}>CREW &amp; TOKENS</button>
             </>
           )}
@@ -250,6 +253,10 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
         }} />
       </div>
 
+      {importOpen && me.is_dm && (
+        <ImportDialog users={users} characters={characters} onClose={() => setImportOpen(false)}
+          onDone={(c) => { setSheetId(c.id); setSheetOpen(true) }} />
+      )}
       {adminOpen && me.is_dm && (
         <CrewDialog me={me} users={users} characters={characters} onClose={() => setAdminOpen(false)} />
       )}

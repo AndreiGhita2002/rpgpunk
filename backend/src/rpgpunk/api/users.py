@@ -176,6 +176,39 @@ def add_user():
     return jsonify(user=crew_user(user), token=format_token(token)), 201
 
 
+def assign_character(store, user_id: str, cid: str | None) -> dict:
+    """Make ``cid`` the player's character (None: take it away). Returns the updated user.
+
+    A sheet handed over by the DM counts as finished: the player skips character creation. A sheet
+    is one player's character at a time, so whoever had it loses it (and goes back to character
+    creation; their token stays and shows whatever they make next).
+    """
+    c = store.characters.get(cid) if cid is not None else None
+    if cid is not None and not c:
+        abort(400, "no such character")
+    if c and c.get("draft") and c.get("owner_id") != user_id:
+        abort(409, "that character is still being created")
+    fields: dict = {"character_id": cid}
+    if cid:
+        from .characters import summary
+
+        c = store.characters.update(cid, {"owner_id": user_id, "kind": "pc"})
+        emit_all("character:updated", {"id": cid, "summary": summary(c)})  # owner colour on the chips
+        fields["onboarded"] = True
+    previous = [u for u in store.users.find(character_id=cid) if u["id"] != user_id] if cid else []
+    for prev in previous:
+        store.users.update(prev["id"], {"character_id": None})
+    user = store.users.update(user_id, fields)
+    for prev in previous:
+        emit_all("users:changed", {"id": prev["id"]})
+        emit_pc_tokens(store, prev["id"])
+    emit_all("users:changed", public_user(user))
+    if cid:
+        ensure_pc_token(store, user)
+    emit_pc_tokens(store, user_id)  # the token shows the new sheet's handle / portrait
+    return user
+
+
 @bp.patch("/users/<user_id>")
 @dm_required
 def edit_user(user_id: str):
@@ -189,30 +222,9 @@ def edit_user(user_id: str):
             abort(400, "you can't remove your own DM rights")
         fields["is_dm"] = bool(data["is_dm"])
     if "character_id" in data:
-        cid = data["character_id"]
-        c = store.characters.get(cid) if cid is not None else None
-        if cid is not None and not c:
-            abort(400, "no such character")
-        if c and c.get("draft") and c.get("owner_id") != user_id:
-            abort(409, "that character is still being created")
-        fields["character_id"] = cid
-        if cid:
-            store.characters.update(cid, {"owner_id": user_id, "kind": "pc"})
-            fields["onboarded"] = True  # the DM handed them a ready-made character
-    # A sheet is one player's character at a time: whoever had it loses it (and goes back to character
-    # creation; their token stays and shows whatever they make next).
-    previous = [u for u in store.users.find(character_id=fields["character_id"]) if u["id"] != user_id] if fields.get("character_id") else []
-    for prev in previous:
-        store.users.update(prev["id"], {"character_id": None})
-    user = store.users.update(user_id, fields)
-    for prev in previous:
-        emit_all("users:changed", {"id": prev["id"]})
-        emit_pc_tokens(store, prev["id"])
+        assign_character(store, user_id, data["character_id"])
+    user = store.users.update(user_id, fields) if fields else store.users.get(user_id)
     emit_all("users:changed", public_user(user))
-    if fields.get("character_id"):
-        ensure_pc_token(store, user)
-    if "character_id" in fields:
-        emit_pc_tokens(store, user_id)  # the token shows the new sheet's handle / portrait
     return jsonify(public_user(user))
 
 

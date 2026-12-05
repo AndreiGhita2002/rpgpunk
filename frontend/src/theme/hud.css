@@ -550,7 +550,7 @@ button.thumb-new { align-items: center; justify-content: center; color: var(--gr
 .topbar-toggle { font-size: 13px; color: var(--muted); border: 1px solid var(--line); padding: 6px 10px; min-height: 36px; box-sizing: border-box; }
 .topbar-toggle.on { color: var(--text); border-color: var(--cyan); }
 .topbar-toggle input { margin: 0; }
-.mapmaker-btn { background: none; color: var(--yellow); border: 1px solid var(--yellow); padding: 8px 12px; min-height: 36px; font-family: var(--font-head); font-weight: 700; letter-spacing: 1px; }
+.mapmaker-btn, .import-pc-btn { background: none; color: var(--yellow); border: 1px solid var(--yellow); padding: 8px 12px; min-height: 36px; font-family: var(--font-head); font-weight: 700; letter-spacing: 1px; }
 
 /* --- map maker (MapMaker artboard) */
 .screen-mapmaker { background: var(--bg); }

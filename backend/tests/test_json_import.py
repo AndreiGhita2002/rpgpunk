@@ -62,3 +62,42 @@ def test_json_import_permissions(dm, make_player):
     assert other.post(f"/api/characters/{cid}/import-json", json={"handle": "x"}).status_code in (403, 404)
     assert owner.post(f"/api/characters/{cid}/import-json", json={"dm_notes": "x"}).status_code == 403
     assert dm.post(f"/api/characters/{cid}/import-json", json={"dm_notes": "secret"}).status_code == 200
+
+
+def test_dm_preloads_a_pc_for_a_player(app, store, dm, make_player):
+    from rpgpunk.auth import create_user
+    from conftest import _login
+
+    user, token = create_user(store, is_dm=False)  # a fresh token, player hasn't logged in yet
+    sheet = {"handle": "Stern", "role": "Fixer", "stats": {"BODY": 5, "WILL": 6, "EMP": 8, "LUCK": 7}}
+    r = dm.post("/api/characters/import-json", json={"sheet": sheet, "user_id": user["id"]})
+    assert r.status_code == 201, r.json
+    c = r.json
+    assert c["handle"] == "Stern" and c["kind"] == "pc" and c["owner_id"] == user["id"] and not c.get("draft")
+    assert c["hp_current"] == 40 and c["luck_current"] == 7
+    # the player only sets up their profile, then goes straight to the board with the sheet
+    player = _login(app, token)
+    me = player.get("/api/me").json
+    assert me["character_id"] == c["id"] and me["needs_character"] is False
+    me = player.patch("/api/me", json={"name": "Iulia's friend", "color": "#00ff9f"}).json
+    assert me["needs_profile"] is False and me["needs_character"] is False
+    assert player.get(f"/api/characters/{c['id']}").json["can_edit"] is True
+
+    # without a player: an unassigned PC, handed out later from the crew dialog
+    r = dm.post("/api/characters/import-json", json={"sheet": {"handle": "Spare"}})
+    assert r.status_code == 201 and r.json["owner_id"] is None and r.json["kind"] == "pc"
+
+
+def test_preload_checks_before_creating(store, dm, make_player):
+    p = make_player()
+    before = len(store.characters.all())
+    me = p.get("/api/me").json
+    for payload, code in (
+        ({"sheet": {"handel": "x"}}, 400),
+        ({"sheet": {"handle": "x"}, "user_id": "nobody"}, 400),
+        ({"sheet": {"handle": "x"}, "user_id": dm.get("/api/me").json["id"]}, 400),
+        ({"handle": "x"}, 400),
+    ):
+        assert dm.post("/api/characters/import-json", json=payload).status_code == code, payload
+    assert p.post("/api/characters/import-json", json={"sheet": {"handle": "x"}, "user_id": me["id"]}).status_code == 403
+    assert len(store.characters.all()) == before

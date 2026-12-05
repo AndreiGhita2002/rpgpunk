@@ -297,6 +297,45 @@ def import_character_pdf(character_id: str):
     )
 
 
+@bp.post("/characters/import-json")
+@login_required
+def import_new_character_json():
+    """DM only. Body ``{"sheet": {...}, "user_id": optional}``: a new PC from sheet JSON.
+
+    For preloading the players' characters before a session: with ``user_id`` the sheet becomes
+    that player's character and they skip character creation. Nothing is created if the JSON or
+    the player is wrong.
+    """
+    if not g.user.get("is_dm"):
+        abort(403, "DM only")
+    store = get_store()
+    data = body()
+    if not isinstance(data.get("sheet"), dict):
+        abort(400, "expected {sheet: {...}, user_id?}")
+    user_id = data.get("user_id") or None
+    if user_id:
+        user = store.users.get(user_id)
+        if not user:
+            abort(400, "no such user")
+        if user.get("is_dm"):
+            abort(400, "that's a DM account")
+    try:
+        changes_from_json(model.blank_sheet(), data["sheet"])  # check before creating anything
+    except JsonImportError as e:
+        abort(400, str(e))
+    c = create_character(store, kind="pc", owner_id=None, created_by=g.user["id"])
+    applied = model.apply_changes(c, changes_from_json(c, data["sheet"]))
+    if applied:
+        _record_edit(store, c, applied, source="json")
+    _save_and_broadcast(store, c)
+    if user_id:
+        from .users import assign_character
+
+        assign_character(store, user_id, c["id"])
+        c = store.characters.get(c["id"])
+    return jsonify(_out(c)), 201
+
+
 @bp.post("/characters/<character_id>/import-json")
 @login_required
 def import_character_json(character_id: str):

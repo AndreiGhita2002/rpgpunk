@@ -121,6 +121,8 @@ html, body, #root { margin: 0; height: 100%; }
 .import-dialog { width: min(640px, 94vw); max-height: 90vh; overflow: auto; }
 .import-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
 .import-modes { display: flex; gap: 6px; }
+.import-player { display: flex; gap: 8px; align-items: center; }
+.import-player select { flex: 1; min-width: 0; }
 .import-file { align-self: flex-start; }
 .import-json-text { width: 100%; box-sizing: border-box; min-height: 260px; resize: vertical; font-family: var(--font-mono, monospace); font-size: 12px; }
 .import-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
