@@ -70,7 +70,8 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   DM sees every PC sheet under PCS, including characters still in creation (marked DRAFT, not placeable).
   `hidden` elements go to the DM only; un-hiding one reaches players as if just placed. `z: "up"|"down"`
   moves one place and renumbers the stack. Keys (board or dock focused, never while typing): D draw,
-  G grab, R resize (Shift keeps the shape), T rotate, X delete tool / delete selection, ] [ forward/back
+  M ruler (everyone; drag tile to tile for squares and metres, a diagonal step is one square; only you
+  see it), G grab, R resize (Shift keeps the shape), T rotate, X delete tool / delete selection, ] [ forward/back
   (Shift: to front/back), H hide, Esc deselect then drop the tool.
 - **Grid maps / map maker** (DM only; `api/maps.py`, `screens/MapMaker.tsx`, `map/`): MAP MAKER in the DM top bar opens a
   full-screen editor; a map is a `gridmap` resource (`map: true`, in the MAPS tab) whose `grid` holds `cols`×`rows`
@@ -103,7 +104,7 @@ Everything has a class to hook into:
 | main layout | `.screen-main > .topbar, .main-area > .board-wrap > .board, .dock` |
 | left drawer (sheet) | `.drawer-left.sheet-drawer` → `.sheet-chips`, `.sheet-panel.sheet-editing` → `.sp-head`, `.sp-vitals`, `.sp-tabs`, `.sp-body.sp-tab-{stats,cyber,gear,bio,notes}`, `.sp-editlog` / `.sp-footer` |
 | right drawer (log) | `.drawer-right.log-drawer` → `.log-entry.log-{chat,roll}`, `.log-hidden`, `.roll-crit.crit-{success,failure}` |
-| board | `.board.board-tool-{none,draw,grab,resize,rotate,delete}` (+ `.board-editing`, `.board-space`, `.board-panning`) → `.board-world` (`--inv` = 1/zoom), `.board-element-{map,image,gif,pdf,sheet,token-pc,token-enemy}.is-hidden.is-selected > .element-body`, `.hidden-tag`, `.resize-handle-{nw,ne,sw,se}`, `.map-frame > .map-head`, `.sheet-card > .sc-head, .sc-body`, `.board-strokes`; screen-space `.board-toolbar`, `.board-zoom` |
+| board | `.board.board-tool-{none,draw,ruler,grab,resize,rotate,delete}` (+ `.board-editing`, `.board-space`, `.board-panning`) → `.board-world` (`--inv` = 1/zoom), `.board-element-{map,image,gif,pdf,sheet,token-pc,token-enemy}.is-hidden.is-selected > .element-body`, `.hidden-tag`, `.resize-handle-{nw,ne,sw,se}`, `.map-frame > .map-head`, `.sheet-card > .sc-head, .sc-body`, `.board-strokes`, `.board-ruler > .ruler > .ruler-cell, .ruler-line, .ruler-end, .ruler-label > .ruler-tiles`; screen-space `.board-toolbar`, `.board-zoom` |
 | dock | `.dock.dock-dm` → `.dock-tabs .dock-tab.on`, `.dock-assets .thumb`, `.dock-row .dock-tool.active`, `.dock-inks .ink.on`, `.dock-widths`, `.dock-text`; `.dock.dock-player` (hex capsule, `--own` = your colour) |
 | sheet inputs | `.field.field-{text,number,textarea}`, `.stepper`, `.flagged` (uncertain import values; `.sp-review` banner, `.tab-flag`), `.skill-row`, `.weapon-card`, `.person-tag.tag-{friend,enemy,romance}` |
 | onboarding | `.screen-onboard` → `.onboard-panel`, `.token-input`, `.token-cells`, `.swatch`, `.choice-card`, `.pdf-summary`, `.wizard` (`.wizard-steps`, `.role-card`, `.wizard-nav`), `.connected-bar` |

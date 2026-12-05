@@ -132,7 +132,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   )
 
   // Tools can't stay on a DM-only tool if DM rights are removed mid-session.
-  const effectiveTool: Tool | null = me.is_dm || tool === 'draw' || tool === 'delete' ? tool : null
+  const effectiveTool: Tool | null = me.is_dm || tool === 'draw' || tool === 'ruler' || tool === 'delete' ? tool : null
 
   const openSheet = (id: string) => {
     setSheetId(id)

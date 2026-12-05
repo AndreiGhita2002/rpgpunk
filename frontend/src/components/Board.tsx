@@ -5,9 +5,9 @@ import { SegBar } from '../theme/primitives'
 const PdfView = lazy(() => import('./PdfView'))
 import type { BoardElement, CharacterSummary, Me, Resource, Sheet, Stroke, User } from '../types'
 import GridMapView from '../map/GridMapView'
-import { CELL, cellLabel } from '../map/grid'
+import { CELL, METRES_PER_CELL, cellLabel } from '../map/grid'
 
-export type Tool = 'draw' | 'grab' | 'resize' | 'rotate' | 'delete'
+export type Tool = 'draw' | 'ruler' | 'grab' | 'resize' | 'rotate' | 'delete'
 
 /** The world is WORLD x WORLD px; element coordinates are world coordinates. */
 export const WORLD = 8000
@@ -76,6 +76,18 @@ interface Drag {
 
 const isGridMap = (el: BoardElement) => el.resource?.type === 'gridmap' && !!el.resource.grid
 const snap = (v: number) => Math.round(v / CELL) * CELL
+/** The board grid cell under a world point. Grid maps sit on this grid, so it is their cell too. */
+const cellOf = ([x, y]: [number, number]): [number, number] => [Math.floor(x / CELL), Math.floor(y / CELL)]
+const cellCentre = ([c, r]: [number, number]): [number, number] => [c * CELL + CELL / 2, r * CELL + CELL / 2]
+/** Cyberpunk RED: a diagonal step costs one square, like a straight one. */
+const squaresBetween = (a: [number, number], b: [number, number]) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]))
+
+interface Ruler {
+  a: [number, number]
+  b: [number, number]
+  /** still being dragged */
+  live: boolean
+}
 
 /** The topmost grid map (by z) with a cell under the world point, and that cell. */
 function mapCellAt(elements: BoardElement[], x: number, y: number) {
@@ -158,6 +170,8 @@ export default function Board(props: Props) {
   const [view, setViewState] = useState<View>(loadView)
   const viewRef = useRef(view)
   const [drawing, setDrawing] = useState<[number, number][] | null>(null)
+  // the ruler: this viewer's own measurement, cell to cell (not shared)
+  const [ruler, setRuler] = useState<Ruler | null>(null)
   const [spaceHeld, setSpaceHeld] = useState(false)
   const [panning, setPanning] = useState(false)
   const drag = useRef<Drag | null>(null)
@@ -176,6 +190,11 @@ export default function Board(props: Props) {
     }, 300)
     return () => clearTimeout(t)
   }, [view])
+
+  // a measurement only lives while the ruler is in hand
+  useEffect(() => {
+    if (tool !== 'ruler') setRuler(null)
+  }, [tool])
 
   // selection only lives while a selecting tool is in hand
   useEffect(() => {
@@ -249,6 +268,7 @@ export default function Board(props: Props) {
       if (e.repeat) return
       const k = e.key.toLowerCase()
       if (k === 'd') toggle('draw')
+      else if (k === 'm') toggle('ruler')
       else if ((k === 'x' || e.key === 'Delete' || e.key === 'Backspace') && selected) api.deleteElement(selected.id)
       else if (k === 'x') toggle('delete')
       else if (!isDm) return
@@ -318,6 +338,26 @@ export default function Board(props: Props) {
     // the stroke arrives back over the socket
   }
 
+  // ---- ruler (everyone): drag from one tile to another; a click without a drag clears it
+  const onRulerDown = (e: React.PointerEvent) => {
+    if (tool !== 'ruler' || e.button !== 0 || spaceHeld) return
+    e.preventDefault() // no text selection while dragging
+    e.stopPropagation()
+    ;(e.target as Element).setPointerCapture(e.pointerId)
+    const c = cellOf(toWorld(e))
+    setRuler({ a: c, b: c, live: true })
+  }
+  const onRulerMove = (e: React.PointerEvent) => {
+    if (!ruler?.live) return
+    const b = cellOf(toWorld(e))
+    if (b[0] !== ruler.b[0] || b[1] !== ruler.b[1]) setRuler({ ...ruler, b })
+  }
+  const onRulerUp = () => {
+    if (!ruler?.live) return
+    const same = ruler.a[0] === ruler.b[0] && ruler.a[1] === ruler.b[1]
+    setRuler(same ? null : { ...ruler, live: false })
+  }
+
   // ---- DM: select / move / resize / rotate / delete elements
   // Grab: drag the body to move, a corner of the selection to resize from that corner.
   // Resize: dragging anywhere on the element resizes from the bottom-right corner.
@@ -351,7 +391,7 @@ export default function Board(props: Props) {
   const onElementDown = (e: React.PointerEvent, el: BoardElement) => {
     if (e.button !== 0 || spaceHeld) return
     if (!isDm) {
-      if (ownsToken(el) && tool !== 'draw' && tool !== 'delete') startDrag(e, el, 'move')
+      if (ownsToken(el) && tool !== 'draw' && tool !== 'delete' && tool !== 'ruler') startDrag(e, el, 'move')
       return
     }
     if ((e.target as Element).closest('button, input, select, a')) return
@@ -601,6 +641,20 @@ export default function Board(props: Props) {
             <path d={path(drawing)} stroke={isDm ? drawColor : me.color} strokeWidth={drawWidth} fill="none" strokeLinecap="round" strokeLinejoin="round" />
           )}
         </svg>
+
+        {/* The ruler sits on top of everything and only catches the pointer while it's in hand. */}
+        <svg
+          className="board-ruler"
+          width={WORLD}
+          height={WORLD}
+          style={{ pointerEvents: tool === 'ruler' && !spaceHeld ? 'all' : 'none' }}
+          onPointerDown={onRulerDown}
+          onPointerMove={onRulerMove}
+          onPointerUp={onRulerUp}
+          onPointerCancel={onRulerUp}
+        >
+          {ruler && <RulerMark ruler={ruler} elements={elements} zoom={view.zoom} />}
+        </svg>
       </div>
 
       {selected && <SelectionToolbar el={selected} view={view} users={users} characters={characters} onOpenSheet={onOpenSheet} onEditMap={onEditMap} />}
@@ -614,6 +668,37 @@ export default function Board(props: Props) {
         <button aria-label="Back to the top-left corner" title="back to the start" onClick={() => setView({ x: 0, y: 0, zoom: view.zoom })}>⌂</button>
       </div>
     </div>
+  )
+}
+
+/** A measurement: both tiles outlined, a line between their centres, and the distance. */
+function RulerMark({ ruler, elements, zoom }: { ruler: Ruler; elements: BoardElement[]; zoom: number }) {
+  const { a, b } = ruler
+  const [ax, ay] = cellCentre(a), [bx, by] = cellCentre(b)
+  const n = squaresBetween(a, b)
+  // name the tiles when both are on the same grid map
+  const ma = mapCellAt(elements, ax, ay), mb = mapCellAt(elements, bx, by)
+  const tiles = ma && mb && ma.el.id === mb.el.id ? `${cellLabel(ma.c, ma.r)} → ${cellLabel(mb.c, mb.r)}` : ''
+  const k = 1 / zoom // keep strokes and text the same size on screen
+  const label = `${n} sq · ${n * METRES_PER_CELL} m`
+  // the label sits past the end tile, on the side away from the start
+  const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1
+  const lx = bx + (dx / len) * (CELL * 0.6 + 6 * k), ly = by + (dy / len) * (CELL * 0.6 + 6 * k)
+  const anchor = Math.abs(dx) < 1 ? 'middle' : dx > 0 ? 'start' : 'end'
+  return (
+    <g className={`ruler ${ruler.live ? 'is-live' : ''}`} role="img" aria-label={`Distance: ${label}${tiles ? `, ${tiles}` : ''}`}>
+      <title>{`${label}${tiles ? ` · ${tiles}` : ''} (a diagonal step counts as one square)`}</title>
+      {[a, b].map(([c, r], i) => (
+        <rect key={i} className="ruler-cell" x={c * CELL} y={r * CELL} width={CELL} height={CELL} strokeWidth={2 * k} />
+      ))}
+      <line className="ruler-line" x1={ax} y1={ay} x2={bx} y2={by} strokeWidth={2 * k} strokeDasharray={`${6 * k} ${4 * k}`} />
+      <circle className="ruler-end" cx={ax} cy={ay} r={3 * k} />
+      <circle className="ruler-end" cx={bx} cy={by} r={3 * k} />
+      <text className="ruler-label" x={lx} y={ly} fontSize={13 * k} textAnchor={anchor} dominantBaseline="central" strokeWidth={3 * k}>
+        {label}
+        {tiles && <tspan className="ruler-tiles" x={lx} dy={15 * k} fontSize={10 * k}>{tiles}</tspan>}
+      </text>
+    </g>
   )
 }
 

@@ -41,6 +41,9 @@ html, body, #root { margin: 0; height: 100%; }
 .element-body { width: 100%; height: 100%; overflow: hidden; }
 .element-body > img, .element-body > iframe, .element-body > video { width: 100%; height: 100%; object-fit: contain; border: 0; display: block; }
 .board-strokes { position: absolute; left: 0; top: 0; z-index: 100000; }
+.board-ruler { position: absolute; left: 0; top: 0; z-index: 100000; user-select: none; -webkit-user-select: none; }
+.board-ruler .ruler { pointer-events: none; }
+.board-tool-ruler .board-world { cursor: crosshair; }
 .board-tool-none, .board-space, .board-space .board-element { cursor: grab; }
 .board-panning, .board-panning * { cursor: grabbing !important; }
 .board-tool-grab .board-element { cursor: move; }

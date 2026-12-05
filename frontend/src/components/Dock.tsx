@@ -51,7 +51,7 @@ const KIND: Record<string, [string, string]> = {
 }
 
 const DM_TOOLS: [Tool, string, string, string][] = [
-  ['draw', '✎', 'D', 'Draw'], ['grab', '✥', 'G', 'Grab / move'], ['resize', '⤡', 'R', 'Resize (shift keeps the shape)'],
+  ['draw', '✎', 'D', 'Draw'], ['ruler', '⟷', 'M', 'Ruler: drag tile to tile'], ['grab', '✥', 'G', 'Grab / move'], ['resize', '⤡', 'R', 'Resize (shift keeps the shape)'],
   ['rotate', '⟳', 'T', 'Rotate (shift snaps 15°)'], ['delete', '⌫', 'X', 'Delete from board'],
 ]
 
@@ -96,6 +96,7 @@ function PlayerDock(p: Props) {
   return (
     <nav className="dock dock-player" aria-label="Board tools" style={{ '--own': p.me.color } as React.CSSProperties}>
       <ToolButton t="draw" glyph="✎" keyName="D" label="Draw" tool={p.tool} setTool={p.setTool} />
+      <ToolButton t="ruler" glyph="⟷" keyName="M" label="Ruler: drag tile to tile" tool={p.tool} setTool={p.setTool} />
       <ToolButton t="delete" glyph="⌫" keyName="X" label="Erase your strokes" tool={p.tool} setTool={p.setTool} />
       <span className="dock-swatch-own" style={{ background: p.me.color }} title="your ink is your colour" />
       <StrokeTools p={p} />
