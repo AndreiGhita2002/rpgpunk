@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import type { CharacterSummary, Me, Sheet, User } from '../types'
-import { DoubleFrame } from '../theme/primitives'
+import { DoubleFrame, PRESET_COLORS } from '../theme/primitives'
 import ImportDialog from './ImportDialog'
 
 function lastSeen(u: User, me: Me) {
@@ -35,8 +35,38 @@ function NameField({ u, onSave }: { u: User; onSave: (name: string) => Promise<u
   )
 }
 
+/** A player's colour: preset swatches or a hex code (saved on Enter or leaving the field). */
+function ColorField({ u, onSave }: { u: User; onSave: (color: string) => Promise<unknown> }) {
+  const hex = u.color.slice(1).toUpperCase()
+  const [draft, setDraft] = useState(hex)
+  useEffect(() => setDraft(hex), [hex])
+  const save = () => {
+    const color = `#${draft.toLowerCase()}`
+    if (draft.length !== 6) setDraft(hex)
+    else if (color !== u.color) onSave(color).catch(() => setDraft(hex))
+  }
+  return (
+    <span className="crew-color swatches" role="group" aria-label={`${u.name || 'This user'}'s colour`}>
+      <span className="hint">colour</span>
+      {PRESET_COLORS.map((c) => (
+        <button key={c} type="button" className={`swatch ${u.color === c ? 'swatch-on' : ''}`} style={{ background: c }}
+          aria-label={`Colour ${c}`} aria-pressed={u.color === c} onClick={() => u.color !== c && onSave(c)} />
+      ))}
+      <label className="hint">#
+        <input className="hex-input crew-color-hex" value={draft} maxLength={6} aria-label={`${u.name || 'This user'}'s colour hex code`}
+          style={{ color: u.color }}
+          onChange={(e) => setDraft(e.target.value.replace(/[^0-9a-fA-F]/g, '').slice(0, 6))} onBlur={save}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+            else if (e.key === 'Escape') { e.stopPropagation(); setDraft(hex); requestAnimationFrame(() => (e.target as HTMLInputElement).blur()) }
+          }} />
+      </label>
+    </span>
+  )
+}
+
 /**
- * DM only: the crew (rename them, hand players a sheet), their access tokens, re-issue and new tokens. Tokens are stored hashed, so a
+ * DM only: the crew (rename / recolour them, hand players a sheet), their access tokens, re-issue and new tokens. Tokens are stored hashed, so a
  * token is only visible right after it was created or re-issued (in this dialog, until closed).
  */
 export default function CrewDialog({ me, users, characters, onClose }: {
@@ -157,6 +187,7 @@ export default function CrewDialog({ me, users, characters, onClose }: {
                 </div>
                 {open === u.id && (
                   <div className="crew-more">
+                    <ColorField u={u} onSave={(color) => run(() => api.editUser(u.id, { color }))} />
                     <label>
                       <input type="checkbox" checked={u.is_dm} disabled={u.id === me.id}
                         onChange={(e) => tryRun(() => api.editUser(u.id, { is_dm: e.target.checked }))} /> DM
@@ -171,7 +202,7 @@ export default function CrewDialog({ me, users, characters, onClose }: {
               </div>
             ))}
             <p className="hint crew-note">
-              Click a handle to rename. Picking a sheet makes it that player's character: they skip character
+              Click a handle to rename; ⋯ has their colour, DM rights and delete. Picking a sheet makes it that player's character: they skip character
               creation, and an NPC sheet becomes a PC. Re-issuing kills the old token immediately. The player keeps their handle, colour and sheet — tokens
               aren't user IDs. A token is only shown here right after it's made: send it to them privately.
             </p>

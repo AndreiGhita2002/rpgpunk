@@ -98,6 +98,14 @@ def test_dm_renames_players(dm, player):
     assert player.patch(f"/api/users/{pid}", json={"name": "Me"}).status_code == 403
 
 
+def test_dm_recolours_players(dm, player):
+    pid = player.get("/api/me").json["id"]
+    assert dm.patch(f"/api/users/{pid}", json={"color": "#00F0FF"}).json["color"] == "#00f0ff"
+    assert player.get("/api/me").json["color"] == "#00f0ff"
+    assert dm.patch(f"/api/users/{pid}", json={"color": "cyan"}).status_code == 400
+    assert player.patch(f"/api/users/{pid}", json={"color": "#000000"}).status_code == 403
+
+
 def test_losing_a_sheet_sends_a_player_back_to_character_creation(dm, player, make_player):
     pid = player.get("/api/me").json["id"]
     npc = dm.post("/api/characters", json={"kind": "npc", "handle": "Vik"}).json
