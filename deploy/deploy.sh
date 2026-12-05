@@ -22,6 +22,10 @@ KEEP_IMAGES=3        # rpgpunk:<sha> images kept for rollback
 KEEP_PRE_DEPLOY=10   # pre-deploy data snapshots kept
 
 export PATH="$HOME/.orbstack/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# Always OrbStack's engine, whatever the current docker context is (Docker Desktop, if it is ever installed,
+# would be a second engine with its own containers fighting for the same port).
+export DOCKER_HOST="unix://$HOME/.orbstack/run/docker.sock"
+unset DOCKER_CONTEXT
 # Not 077: git checks files out with this umask and the image copies their modes; the container user
 # must be able to read them. Backups get their own private umask below.
 umask 022
@@ -30,18 +34,76 @@ log() { echo "$(date '+%F %T') $*"; }
 
 notify() {
   local url
-  url=$(grep -E '^NTFY_URL=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true)
+  url=$(env_value NTFY_URL)
   [ -n "$url" ] && curl -fsS -m 10 -H "Title: rpgpunk" -d "$1" "$url" >/dev/null 2>&1 || true
 }
 
-# Log a recurring problem (OrbStack down, no network) once, not every 2 minutes.
+env_value() { grep -E "^$1=" "$ENV_FILE" 2>/dev/null | tail -n 1 | cut -d= -f2- || true; }
+
+# Log a recurring problem (OrbStack down, no network) once, not every 2 minutes. `notify` as $3 also
+# sends it to the phone, once.
 problem() {
-  [ -f "$STATE/problem-$1" ] || log "$2"
+  [ -f "$STATE/problem-$1" ] && return 0
+  log "$2"
+  [ "${3:-}" = notify ] && notify "$2"
   touch "$STATE/problem-$1"
 }
 resolved() { rm -f "$STATE/problem-$1"; }
 
 compose() { docker compose -f "$SRC/deploy/compose.yaml" --env-file "$ENV_FILE" "$@"; }
+
+# Brings up rpgpunk:$1. Compose's output goes to up.log, so a failure can be reported.
+start() { RPGPUNK_TAG=$1 compose up -d --no-deps app >"$STATE/up.log" 2>&1; }
+
+PS_FORMAT='{{.ID}}|{{.Names}}|{{.Image}}|{{.Label "com.docker.compose.project"}}/{{.Label "com.docker.compose.service"}}'
+
+# Running rpgpunk containers that compose doesn't manage: started by hand (docker run, another compose
+# project) from an rpgpunk image or on our data/. They hold the port and write to db.json next to the app.
+# Prints "id name" lines.
+stray_containers() {
+  local id name image owner
+  docker ps --format "$PS_FORMAT" | while IFS='|' read -r id name image owner; do
+    [ "$owner" = rpgpunk/app ] && continue
+    case "$image" in
+      rpgpunk | rpgpunk:*) echo "$id $name"; continue ;;
+    esac
+    if docker inspect -f '{{range .Mounts}}{{println .Source}}{{end}}' "$id" 2>/dev/null |
+      grep -qx "$RPGPUNK_HOME/data"; then
+      echo "$id $name"
+    fi
+  done
+}
+
+stop_strays() {
+  local id name
+  { stray_containers || true; } | while read -r id name; do
+    log "stopping $name, an rpgpunk container running outside compose"
+    notify "stopped stray container $name (rpgpunk outside compose)"
+    docker stop "$id" >/dev/null || log "could not stop $name"
+  done
+}
+
+# Prints what holds 127.0.0.1:$1, unless it is free or held by rpgpunk itself (the app, or a stray that
+# stop_strays will stop). Those are the only things a deploy may take the port from.
+port_blocker() {
+  local port=$1 strays id name image owner held=0 others="" who
+  strays=$(stray_containers || true)
+  while IFS='|' read -r id name image owner; do
+    [ -n "$id" ] || continue
+    held=1
+    if [ "$owner" = rpgpunk/app ] || grep -q "^$id " <<<"$strays"; then continue; fi
+    others="${others:+$others, }container $name ($image)"
+  done < <(docker ps --filter "publish=$port" --format "$PS_FORMAT" 2>/dev/null || true)
+  if [ -n "$others" ]; then echo "$others"; return 0; fi
+  [ "$held" = 1 ] && return 0
+  # Not a container on OrbStack's engine: a local process, or another docker engine.
+  if nc -z 127.0.0.1 "$port" >/dev/null 2>&1; then
+    who=$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | awk 'NR == 2 { print $1 " (pid " $2 ")" }' || true)
+    [ -n "$who" ] || who="a process of another user (sudo lsof -nP -iTCP:$port -sTCP:LISTEN)"
+    echo "$who"
+  fi
+  return 0
+}
 
 wait_healthy() {
   local cid status waited=0
@@ -79,12 +141,24 @@ main() {
   shlock -f "$STATE/deploy.lock" -p $$ || exit 0   # another deploy is running
   trap 'rm -f "$STATE/deploy.lock"' EXIT
 
-  if ! docker info >/dev/null 2>&1; then problem docker "docker not reachable (is OrbStack running?)"; exit 0; fi
+  if ! docker info >/dev/null 2>&1; then problem docker "OrbStack's docker not reachable (is OrbStack running?)"; exit 0; fi
   resolved docker
   if ! git -C "$SRC" fetch --quiet origin "$BRANCH" 2>"$STATE/fetch.err"; then
     problem fetch "git fetch failed: $(cat "$STATE/fetch.err")"; exit 0
   fi
   resolved fetch
+
+  # Something other than rpgpunk on our port means the app can't listen there. Say so (once) instead of
+  # stopping the running app for a deploy that can't start.
+  local port blocker
+  port=$(env_value RPGPUNK_LOCAL_PORT)
+  port=${port:-8080}
+  blocker=$(port_blocker "$port")
+  if [ -n "$blocker" ]; then
+    problem port "port $port is taken by $blocker, so rpgpunk can't listen there; deploys wait until it is free" notify
+    exit 0
+  fi
+  resolved port
 
   local target deployed failed short prev
   target=$(git -C "$SRC" rev-parse FETCH_HEAD)
@@ -108,11 +182,14 @@ main() {
   fi
 
   # Stop first so the snapshot is consistent (TinyDB writes db.json in place); it's down for seconds.
+  # That includes any rpgpunk container running outside compose: it would hold the port and write to data/.
   compose stop app >/dev/null 2>&1 || true
+  stop_strays
   (umask 077 && tar -czf "$BACKUPS/pre-deploy-$(date +%Y%m%d-%H%M%S)-$short.tar.gz" -C "$RPGPUNK_HOME" data)
-  RPGPUNK_TAG=$short compose up -d --no-deps app
 
-  if wait_healthy; then
+  # A failed `up` (the port taken in the meantime, say) goes down the rollback path, not out via set -e
+  # with the app stopped.
+  if start "$short" && wait_healthy; then
     docker tag "rpgpunk:$short" rpgpunk:latest
     echo "$target" >"$STATE/deployed"
     rm -f "$STATE/failed"
@@ -122,20 +199,25 @@ main() {
     return 0
   fi
 
-  echo "$target" >"$STATE/failed"
-  compose logs --no-color --tail 200 app >"$STATE/failed-$short.log" 2>&1 || true
+  { cat "$STATE/up.log"; compose logs --no-color --tail 200 app; } >"$STATE/failed-$short.log" 2>&1 || true
+  blocker=$(port_blocker "$port")
+  if [ -n "$blocker" ]; then
+    # not this commit's fault: don't mark it failed, so it is retried once the port is free
+    problem port "port $port is taken by $blocker, so rpgpunk can't listen there; deploys wait until it is free" notify
+  else
+    echo "$target" >"$STATE/failed"
+  fi
   if [ -n "$prev" ]; then
-    log "$short is UNHEALTHY, rolling back to $prev (logs: $STATE/failed-$short.log)"
-    RPGPUNK_TAG=$prev compose up -d --no-deps app
-    if wait_healthy; then
+    log "$short did not start or is UNHEALTHY, rolling back to $prev (logs: $STATE/failed-$short.log)"
+    if start "$prev" && wait_healthy; then
       log "rolled back to $prev"
-      notify "$short was unhealthy, rolled back to $prev"
+      notify "$short did not start or was unhealthy, rolled back to $prev"
     else
       log "rollback to $prev is ALSO unhealthy; data snapshot from before the deploy is in $BACKUPS"
-      notify "DOWN: $short unhealthy and rollback to $prev failed"
+      notify "DOWN: $short failed and rollback to $prev failed too"
     fi
   else
-    log "$short is UNHEALTHY and there is nothing to roll back to (logs: $STATE/failed-$short.log)"
+    log "$short did not start or is UNHEALTHY and there is nothing to roll back to (logs: $STATE/failed-$short.log)"
     notify "DOWN: first deploy $short is unhealthy"
   fi
   exit 1

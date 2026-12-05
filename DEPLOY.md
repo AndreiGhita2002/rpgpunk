@@ -73,7 +73,7 @@ The first build takes a few minutes (npm, uv, tests). The script prints `deploye
 reports healthy. Then check:
 
 ```bash
-alias rpc='docker compose -f ~/rpgpunk/src/deploy/compose.yaml --env-file ~/rpgpunk/.env'   # add to ~/.zshrc
+alias rpc='docker --context orbstack compose -f ~/rpgpunk/src/deploy/compose.yaml --env-file ~/rpgpunk/.env'   # add to ~/.zshrc
 rpc ps                                     # app (healthy)
 curl -s localhost:8080/api/health          # {"ok":true}
 rpc exec app rpgpunk create-user --dm      # DM token (also: create-user, users, reissue <name>)
@@ -111,8 +111,17 @@ From now on, pushing to `main` deploys within about 2 minutes. What happens on f
 
 - **The build or tests fail:** nothing changes and the old version keeps running. The commit is marked failed
   and is not retried; push a fix or run `deploy.sh --force`. The output is in `state/build.log`.
-- **The new container isn't healthy after 2 minutes:** the previous image is restarted automatically. The app
-  logs are in `state/failed-<sha>.log`, and the data from just before the deploy is in `backups/pre-deploy-*`.
+- **The new container doesn't start, or isn't healthy after 2 minutes:** the previous image is restarted
+  automatically. Compose's error and the app logs are in `state/failed-<sha>.log`, and the data from just
+  before the deploy is in `backups/pre-deploy-*`.
+- **Something else holds the port** (another app, a container that isn't rpgpunk): the running app is left
+  alone and nothing is deployed until the port is free. It is logged and notified once. Find it with
+  `lsof -nP -iTCP:8080 -sTCP:LISTEN` (it says OrbStack if it's a container: then `docker ps`).
+- **A stray rpgpunk container** (one started by hand with `docker run`, from an `rpgpunk` image or on
+  `data/`) is stopped before the deploy, so it can't hold the port or write to `db.json` next to the app.
+
+`deploy.sh` always talks to OrbStack's engine (`~/.orbstack/run/docker.sock`), whatever `docker context`
+says. Use `--context orbstack` for docker commands by hand too, as the `rpc` alias does.
 
 Set `NTFY_URL` in `.env` to get a phone notification for every deploy and failure (install the ntfy app and
 subscribe to a long random topic name).
