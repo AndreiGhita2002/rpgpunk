@@ -4,26 +4,34 @@ import type { Resource } from '../types'
 import { SectionRule, SlantButton, Wordmark } from '../theme/primitives'
 import GridMapView from '../map/GridMapView'
 import {
-  ALL_LAYERS, BRUSH_SIZES, brushCells, CELL, cellAt, clampCell, edgePath, nearestCorner, paintCells, rectCells, cellKey, cellLabel, counts, EDGES, edgeAt, edgeLine, emptyMap, FLOORS, imageAt, LAYERS,
+  ALL_LAYERS, ROTATIONS, TEXT_SIZES, textAt, textHalfSize, BRUSH_SIZES, brushCells, CELL, cellAt, clampCell, edgePath, nearestCorner, paintCells, rectCells, cellKey, cellLabel, counts, EDGES, edgeAt, edgeLine, emptyMap, FLOORS, imageAt, LAYERS,
   MAX_CELLS, MIN_CELLS, PROPS,
   resizeMap, sizeLabel,
-  type EdgeId, type FloorId, type GridMap, type LayerId, type MapImage, type PropId,
+  type EdgeId, type FloorId, type GridMap, type LayerId, type MapImage, type MapText, type PropId,
 } from '../map/grid'
 
-type Mode = 'tile' | 'image' | 'edge' | 'draw' | 'erase'
+type Mode = 'tile' | 'image' | 'edge' | 'draw' | 'text' | 'erase'
 const MODES: [Mode, string, string, string][] = [
   ['tile', '▦', 'TILE', 'Paint floor tiles and props'],
   ['image', '▧', 'IMAGE', 'Draw library images onto the map'],
   ['edge', '┃', 'EDGE', 'Walls, doors and windows on the grid lines'],
   ['draw', '✎', 'DRAW', 'Freehand anywhere, ignoring the grid'],
+  ['text', 'T', 'TEXT', 'Write on the ground'],
   ['erase', '⌫', 'ERASE', 'Remove things'],
 ]
 const INKS = ['#ff2a6d', '#00f0ff', '#05ffa1', '#ffd319', '#e6e1f0', '#ff87d7']
 const WIDTHS = [2, 4, 8]
 const OPACITIES = [1, 0.7, 0.4]
 const ANCHORS = ['top left', 'top', 'top right', 'left', 'centre', 'right', 'bottom left', 'bottom', 'bottom right']
-type EraseKind = 'tiles' | 'images' | 'edges' | 'draw'
-const ERASE_KINDS: [EraseKind, string][] = [['tiles', 'tiles + props'], ['images', 'images'], ['edges', 'edges'], ['draw', 'drawing']]
+const ROTATION_LABELS = ['→', '↓', '←', '↑']
+type EraseKind = 'tiles' | 'images' | 'edges' | 'draw' | 'text'
+const ERASE_KINDS: [EraseKind, string][] = [['tiles', 'tiles + props'], ['images', 'images'], ['edges', 'edges'], ['draw', 'drawing'], ['text', 'text']]
+type TextStyle = Pick<MapText, 'size' | 'color' | 'rotation' | 'opacity'>
+const textBox = (t: MapText, pad: number, className: string) => {
+  const [hw, hh] = textHalfSize(t)
+  return <rect className={className} x={t.x - hw - pad} y={t.y - hh - pad} width={2 * (hw + pad)} height={2 * (hh + pad)}
+    transform={t.rotation ? `rotate(${t.rotation} ${t.x} ${t.y})` : undefined} pointerEvents="none" />
+}
 /** undo steps kept per editing session */
 const HISTORY = 100
 /** gap between the map and the edge of its area */
@@ -42,6 +50,31 @@ interface Gesture {
   span?: { a: [number, number]; b: [number, number] }
   /** image mode: moving an image (pointer offset from its corner) */
   move?: { id: string; ox: number; oy: number }
+  /** text mode: moving a text (pointer offset from its middle) */
+  textMove?: { id: string; ox: number; oy: number }
+}
+
+/** Ink swatches plus a hex field. */
+function InkPicker({ value, onChange }: { value: string; onChange: (c: string) => void }) {
+  const [hex, setHex] = useState(value.slice(1).toUpperCase())
+  useEffect(() => setHex(value.slice(1).toUpperCase()), [value])
+  return (
+    <>
+      <div className="mm-inks">
+        {INKS.map((c) => (
+          <button key={c} className={`ink ${value === c ? 'on' : ''}`} style={{ background: c }} aria-label={`Ink ${c}`} aria-pressed={value === c}
+            onClick={() => onChange(c)} />
+        ))}
+      </div>
+      <label className="mm-hex"><span className="muted">#</span>
+        <input value={hex} maxLength={6} aria-label="Ink hex colour" onChange={(e) => {
+          const v = e.target.value.replace(/[^0-9a-fA-F]/g, '').slice(0, 6)
+          setHex(v.toUpperCase())
+          if (v.length === 6) onChange(`#${v.toLowerCase()}`)
+        }} />
+      </label>
+    </>
+  )
 }
 
 /**
@@ -83,9 +116,18 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
   const [asset, setAsset] = useState<string | null>(null)
   const [snapImages, setSnapImages] = useState(true)
   const [ink, setInk] = useState(INKS[0])
-  const [inkHex, setInkHex] = useState(INKS[0].slice(1).toUpperCase())
   const [width, setWidth] = useState(4)
-  const [erase, setErase] = useState<Record<EraseKind, boolean>>({ tiles: true, images: true, edges: true, draw: true })
+  // text mode: the look of new text (and of the selected text, which the palette edits)
+  const [textStyle, setTextStyle] = useState<TextStyle>({ size: 20, color: '#e6e1f0', rotation: 0, opacity: 1 })
+  const [selTextId, setSelTextId] = useState<string | null>(null)
+  // the text being typed in place: an existing one (id) or a new one at x, y
+  const [editing, setEditingState] = useState<{ id: string | null; x: number; y: number; value: string } | null>(null)
+  const editingRef = useRef(editing)
+  const setEditing = (e: typeof editing) => {
+    editingRef.current = e
+    setEditingState(e)
+  }
+  const [erase, setErase] = useState<Record<EraseKind, boolean>>({ tiles: true, images: true, edges: true, draw: true, text: true })
   const [layers, setLayers] = useState<Record<LayerId, boolean>>(ALL_LAYERS)
   const [anchor, setAnchor] = useState<[number, number]>([0, 0])
   const [selId, setSelId] = useState<string | null>(null)
@@ -109,6 +151,8 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
   const scale = Math.min(1, (stage.w - 2 * STAGE_PAD) / W, (stage.h - 2 * STAGE_PAD) / H)
   const n = useMemo(() => counts(map), [map])
   const sel = map.images.find((im) => im.id === selId) ?? null
+  const texts = map.texts ?? []
+  const selText = texts.find((t) => t.id === selTextId) ?? null
 
   // ---- load an existing map
   useEffect(() => {
@@ -148,6 +192,7 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
     setMap(past[past.length - 1])
     setPast(past.slice(0, -1))
     setSelId(null)
+    setSelTextId(null)
   }, [past, future, setMap])
   const redo = useCallback(() => {
     if (!future.length) return
@@ -155,6 +200,7 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
     setMap(future[future.length - 1])
     setFuture(future.slice(0, -1))
     setSelId(null)
+    setSelTextId(null)
   }, [past, future, setMap])
 
   const removeImage = useCallback((imId: string) => {
@@ -162,6 +208,42 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
     commit({ ...m, images: m.images.filter((im) => im.id !== imId) })
     setSelId(null)
   }, [commit])
+  const removeText = useCallback((tId: string) => {
+    const m = mapRef.current
+    commit({ ...m, texts: (m.texts ?? []).filter((t) => t.id !== tId) })
+    setSelTextId(null)
+  }, [commit])
+  const updateText = (tId: string, patch: Partial<MapText>) => {
+    const m = mapRef.current
+    commit({ ...m, texts: (m.texts ?? []).map((t) => (t.id === tId ? { ...t, ...patch } : t)) })
+  }
+  /** Change the look of new text, and of the selected text. */
+  const styleText = (patch: Partial<TextStyle>) => {
+    setTextStyle((s) => ({ ...s, ...patch }))
+    if (selTextId) updateText(selTextId, patch)
+  }
+
+  /** Done typing in place: add, change or (emptied) remove the text. */
+  const finishEdit = (keep = true) => {
+    const ed = editingRef.current
+    if (!ed) return
+    setEditing(null)
+    if (!keep) return
+    const words = ed.value.split(/\s+/).filter(Boolean).join(' ').slice(0, 200)
+    const m = mapRef.current
+    if (ed.id) {
+      if (!words) removeText(ed.id)
+      else updateText(ed.id, { text: words })
+    } else if (words) {
+      const t: MapText = { id: newId(), text: words, x: Math.round(ed.x * 10) / 10, y: Math.round(ed.y * 10) / 10, ...textStyle }
+      commit({ ...m, texts: [...(m.texts ?? []), t] })
+      setSelTextId(t.id)
+    }
+  }
+  const editText = (t: MapText) => {
+    setSelTextId(t.id)
+    setEditing({ id: t.id, x: t.x, y: t.y, value: t.text })
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -174,17 +256,27 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
       } else if ((e.metaKey || e.ctrlKey) && k === 'y') {
         e.preventDefault()
         redo()
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selId) {
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && mode === 'image' && selId) {
         e.preventDefault()
         removeImage(selId)
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && mode === 'text' && selTextId) {
+        e.preventDefault()
+        removeText(selTextId)
+      } else if (e.key === 'Enter' && mode === 'text' && selTextId) {
+        const t = mapRef.current.texts?.find((x) => x.id === selTextId)
+        if (t) {
+          e.preventDefault()
+          editText(t)
+        }
       } else if (e.key === 'Escape') {
         setSelId(null)
+        setSelTextId(null)
         setLeaving(false)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [undo, redo, removeImage, selId])
+  }, [undo, redo, removeImage, removeText, selId, selTextId, mode])
 
   // ---- pointer on the map, in map px
   const toMap = (e: { clientX: number; clientY: number }): [number, number] => {
@@ -234,6 +326,10 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
           delete tiles[k]
           next = { ...next, tiles }
         }
+      }
+      if (erase.text) {
+        const hit = textAt(next, x, y)
+        if (hit) next = { ...next, texts: (next.texts ?? []).filter((t) => t.id !== hit.id) }
       }
       if (erase.images && next === m) {
         const hit = imageAt(next, x, y)
@@ -299,6 +395,25 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
       setMap({ ...m, strokes: [...m.strokes, { color: ink, width, points: [p] }] })
       return
     }
+    if (mode === 'text') {
+      // a click while typing only finishes the text
+      if (editingRef.current) {
+        finishEdit()
+        gesture.current = null
+        return
+      }
+      const hit = textAt(m, p[0], p[1], 4 / scale)
+      if (hit) {
+        setSelTextId(hit.id)
+        g.textMove = { id: hit.id, ox: p[0] - hit.x, oy: p[1] - hit.y }
+        setMovingImage(true)
+      } else {
+        setSelTextId(null)
+        gesture.current = null
+        setEditing({ id: null, x: Math.max(0, Math.min(W, p[0])), y: Math.max(0, Math.min(H, p[1])), value: '' })
+      }
+      return
+    }
     if (mode === 'edge') {
       // nothing changes until release: a click toggles the nearest line, a drag draws a line of edges
       const v = nearestCorner(m, p[0], p[1])
@@ -343,6 +458,15 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
         if (im && (im.x !== x || im.y !== y)) setMap({ ...m, images: m.images.map((i) => (i.id === im.id ? { ...i, x, y } : i)) })
       } else {
         setDraft((d) => d && { ...d, x1: p[0], y1: p[1] })
+      }
+      return
+    }
+    if (mode === 'text') {
+      if (g.textMove) {
+        const tm = g.textMove
+        const x = Math.round(Math.max(0, Math.min(W, p[0] - tm.ox)) * 10) / 10
+        const y = Math.round(Math.max(0, Math.min(H, p[1] - tm.oy)) * 10) / 10
+        setMap({ ...m, texts: (m.texts ?? []).map((t) => (t.id === tm.id ? { ...t, x, y } : t)) })
       }
       return
     }
@@ -455,9 +579,12 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
 
   // ---- what's under the cursor
   const hoverCell = hover && cellAt(map, hover[0], hover[1])
+  const hoverText = hover && ((mode === 'text' && !editing && !movingImage) || (mode === 'erase' && erase.text))
+    ? textAt(map, hover[0], hover[1], mode === 'text' ? 4 / scale : 0) : null
   const highlight = (() => {
-    if (!hover || mode === 'draw' || mode === 'image') return null
+    if (!hover || mode === 'draw' || mode === 'image' || mode === 'text') return null
     const col = mode === 'erase' ? 'var(--magenta)' : 'var(--yellow)'
+    if (hoverText) return textBox(hoverText, 2, 'mm-hover-text')
     if (mode === 'tile' && rectDrag) {
       // the rectangle being dragged out
       const c0 = Math.min(rectDrag.a[0], rectDrag.b[0]), r0 = Math.min(rectDrag.a[1], rectDrag.b[1])
@@ -536,7 +663,7 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
           <div className="mm-modes" role="tablist">
             {MODES.map(([m, glyph, label, title]) => (
               <button key={m} role="tab" aria-selected={mode === m} className={`mm-mode ${mode === m ? 'on' : ''}`} title={title}
-                onClick={() => { setMode(m); setDraft(null) }}>
+                onClick={() => { finishEdit(); setMode(m); setDraft(null) }}>
                 <span className="mm-mode-glyph">{glyph}</span><span className="mm-mode-label">{label}</span>
               </button>
             ))}
@@ -649,19 +776,7 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
             {mode === 'draw' && (
               <>
                 <SectionRule title="INK" />
-                <div className="mm-inks">
-                  {INKS.map((c) => (
-                    <button key={c} className={`ink ${ink === c ? 'on' : ''}`} style={{ background: c }} aria-label={`Ink ${c}`} aria-pressed={ink === c}
-                      onClick={() => { setInk(c); setInkHex(c.slice(1).toUpperCase()) }} />
-                  ))}
-                </div>
-                <label className="mm-hex"><span className="muted">#</span>
-                  <input value={inkHex} maxLength={6} aria-label="Ink hex colour" onChange={(e) => {
-                    const v = e.target.value.replace(/[^0-9a-fA-F]/g, '').slice(0, 6)
-                    setInkHex(v.toUpperCase())
-                    if (v.length === 6) setInk(`#${v.toLowerCase()}`)
-                  }} />
-                </label>
+                <InkPicker value={ink} onChange={setInk} />
                 <SectionRule title="WIDTH" />
                 <div className="mm-widths">
                   {WIDTHS.map((w) => (
@@ -673,6 +788,47 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
                 <p className="hint">Draws anywhere, ignoring the grid: arrows, notes, blood trails.</p>
               </>
             )}
+
+            {mode === 'text' && (() => {
+              const st: TextStyle = selText ?? textStyle
+              return (
+                <>
+                  {selText && (
+                    <div className="mm-selected mm-text-selected">
+                      <div className="mm-selected-head">SELECTED · “{selText.text}”</div>
+                      <div className="mm-text-actions">
+                        <button onClick={() => editText(selText)}>✎ edit text</button>
+                        <button className="btn-danger" onClick={() => removeText(selText.id)}>⌫ remove</button>
+                      </div>
+                    </div>
+                  )}
+                  <SectionRule title="SIZE" />
+                  <div className="mm-widths mm-text-sizes" role="radiogroup" aria-label="Text size">
+                    {TEXT_SIZES.map(([sz, label]) => (
+                      <button key={sz} role="radio" aria-checked={st.size === sz} className={`mm-pick ${st.size === sz ? 'on' : ''}`}
+                        title={`${sz}px · ${+(sz / CELL).toFixed(2)} cell`} onClick={() => styleText({ size: sz })}>{label}</button>
+                    ))}
+                  </div>
+                  <SectionRule title="INK" />
+                  <InkPicker value={st.color} onChange={(c) => styleText({ color: c })} />
+                  <SectionRule title="DIRECTION" />
+                  <div className="mm-widths mm-text-rotations" role="radiogroup" aria-label="Text direction">
+                    {ROTATIONS.map((r, i) => (
+                      <button key={r} role="radio" aria-checked={st.rotation === r} className={`mm-pick ${st.rotation === r ? 'on' : ''}`}
+                        title={`${r}°`} onClick={() => styleText({ rotation: r })}>{ROTATION_LABELS[i]}</button>
+                    ))}
+                  </div>
+                  <div className="mm-opacity" role="group" aria-label="Text opacity">
+                    <span className="hint">opacity</span>
+                    {OPACITIES.map((o) => (
+                      <button key={o} className={st.opacity === o ? 'on' : ''} aria-pressed={st.opacity === o}
+                        onClick={() => styleText({ opacity: o })}>{Math.round(o * 100)}%</button>
+                    ))}
+                  </div>
+                  <p className="hint">Click the ground and type; Enter or a click elsewhere finishes, Esc cancels. Click a text to select it and drag to move it; double-click (or Enter) to change the words, Delete to remove it. With a text selected, the settings above change it.</p>
+                </>
+              )
+            })()}
 
             {mode === 'erase' && (
               <>
@@ -706,14 +862,53 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
               onPointerUp={onUp}
               onPointerCancel={onUp}
               onPointerLeave={() => setHover(null)}
+              onDoubleClick={(e) => {
+                if (mode !== 'text') return
+                const p = toMap(e)
+                const hit = textAt(mapRef.current, p[0], p[1], 4 / scale)
+                if (hit) editText(hit)
+              }}
             >
-              <GridMapView map={map} layers={layers}>
+              <GridMapView map={map} layers={layers} hideText={editing?.id ?? undefined}>
+                {mode === 'text' && selText && selText.id !== editing?.id && textBox(selText, 3, 'mm-sel-box')}
+                {mode === 'text' && hoverText && hoverText.id !== selTextId && textBox(hoverText, 2, 'mm-hover-text')}
                 {mode === 'image' && sel && (
                   <rect className="mm-sel-box" x={sel.x - 3} y={sel.y - 3} width={sel.w + 6} height={sel.h + 6} />
                 )}
                 {dr && <rect className="mm-draft" x={dr.x} y={dr.y} width={dr.w} height={dr.h} />}
                 {highlight}
               </GridMapView>
+              {editing && (() => {
+                const st = editing.id ? texts.find((t) => t.id === editing.id) ?? textStyle : textStyle
+                return (
+                  <input
+                    className="mm-text-edit"
+                    autoFocus
+                    value={editing.value}
+                    maxLength={200}
+                    aria-label="Text on the ground"
+                    placeholder="type…"
+                    spellCheck={false}
+                    style={{
+                      left: editing.x * scale,
+                      top: editing.y * scale,
+                      fontSize: st.size * scale,
+                      color: st.color,
+                      width: `${Math.max(6, editing.value.length + 2)}ch`,
+                      transform: `translate(-50%, -50%) rotate(${st.rotation}deg)`,
+                    }}
+                    onChange={(e) => setEditing({ ...editing, value: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') { e.preventDefault(); finishEdit() }
+                      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finishEdit(false) }
+                    }}
+                    onFocus={(e) => e.target.select()}
+                    onBlur={() => finishEdit()}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                  />
+                )
+              })()}
               {loading && <div className="mm-loading">▒▒▒ loading map</div>}
             </div>
           </div>
@@ -721,7 +916,7 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
             <span>MODE <span className="mm-mode-name">{mode.toUpperCase()}</span></span>
             <span>{hoverCell ? cellLabel(...hoverCell).replace(' ', ' · ') : '—'}</span>
             <span>{sizeLabel(map)}</span>
-            <span className="mm-counts">{n.tiles} tiles · {n.images} images · {n.edges} edges · {n.props} props · {n.strokes} strokes</span>
+            <span className="mm-counts">{n.tiles} tiles · {n.images} images · {n.edges} edges · {n.props} props · {n.strokes} strokes · {n.text} texts</span>
             <span>zoom {Math.round(scale * 100)}%</span>
           </div>
         </main>
@@ -775,7 +970,7 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace }: {
             {error && <div className="alert alert-error" role="alert">✕ {error}</div>}
             <SlantButton className="mm-save" onClick={save} disabled={saving || loading}>SAVE TO ASSETS</SlantButton>
             <button className="mm-place" onClick={place} disabled={saving || loading}>PLACE ON BOARD ▸</button>
-            <button className="mm-clear" disabled={loading} onClick={() => commit({ ...map, tiles: {}, props: {}, edges: {}, images: [], strokes: [] })}>clear map</button>
+            <button className="mm-clear" disabled={loading} onClick={() => commit({ ...map, tiles: {}, props: {}, edges: {}, images: [], strokes: [], texts: [] })}>clear map</button>
           </div>
         </aside>
       </div>

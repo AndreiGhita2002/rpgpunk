@@ -8,6 +8,8 @@ A grid map is a resource (``type: "gridmap"``, ``map: true``) whose ``grid`` hol
   ``c == cols`` / ``r == rows`` are the outer right / bottom border.
 - ``images``: free rectangles in map px showing a library image (``resource_id``).
 - ``strokes``: freehand ``{color, width, points}`` in map px, ignoring the grid.
+- ``texts``: words written on the ground, ``{id, text, x, y, size, color, rotation, opacity}``;
+  ``x, y`` (map px) is the middle of the text, ``rotation`` a quarter turn (0/90/180/270).
 
 On the board a grid map is always ``cols*CELL`` x ``rows*CELL`` and sits on the board grid
 (see ``board.py``). Saving a map resizes its placed copies, keeping their top-left corner.
@@ -38,6 +40,10 @@ OPACITIES = (1.0, 0.7, 0.4)
 MAX_IMAGES = 500
 MAX_STROKES = 2000
 MAX_STROKE_POINTS = 5000
+MAX_TEXTS = 500
+MAX_TEXT_LEN = 200
+TEXT_SIZES = (6, 160)
+ROTATIONS = (0, 90, 180, 270)
 HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 CELL_KEY = re.compile(r"^(\d+),(\d+)$")
 EDGE_KEY = re.compile(r"^([hv]):(\d+):(\d+)$")
@@ -137,6 +143,31 @@ def clean_grid(data) -> dict:
             }
         )
 
+    texts = []
+    src = data.get("texts") or []
+    if not isinstance(src, list) or len(src) > MAX_TEXTS:
+        abort(400, f"texts must be a list of at most {MAX_TEXTS}")
+    for t in src:
+        if not isinstance(t, dict) or not isinstance(t.get("text"), str):
+            abort(400, "each text needs a text")
+        words = " ".join(t["text"].split())[:MAX_TEXT_LEN]
+        x, y = _num(t.get("x"), "text x"), _num(t.get("y"), "text y")
+        if not words or not (0 <= x <= cols * CELL and 0 <= y <= rows * CELL):
+            continue
+        color = t.get("color")
+        rot = _num(t.get("rotation", 0), "rotation") % 360
+        texts.append(
+            {
+                "id": str(t.get("id") or new_id())[:40],
+                "text": words,
+                "x": round(x, 1), "y": round(y, 1),
+                "size": min(max(_num(t.get("size", 20), "size"), TEXT_SIZES[0]), TEXT_SIZES[1]),
+                "color": color if isinstance(color, str) and HEX_COLOR.match(color) else "#e6e1f0",
+                "rotation": min(ROTATIONS + (360,), key=lambda q: abs(q - rot)) % 360,
+                "opacity": min(OPACITIES, key=lambda o: abs(o - _num(t.get("opacity", 1), "opacity"))),
+            }
+        )
+
     return {
         "cols": cols,
         "rows": rows,
@@ -145,6 +176,7 @@ def clean_grid(data) -> dict:
         "edges": edges,
         "images": images,
         "strokes": strokes,
+        "texts": texts,
     }
 
 

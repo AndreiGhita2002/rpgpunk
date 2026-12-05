@@ -162,7 +162,7 @@ html, body, #root { margin: 0; height: 100%; }
 .mm-leave-bar { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .mm-body { flex: 1; min-height: 0; display: flex; }
 .mm-tools { width: 260px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; }
-.mm-modes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.mm-modes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .mm-mode { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .mm-palette { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
 .mm-swatches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
@@ -187,6 +187,11 @@ html, body, #root { margin: 0; height: 100%; }
 .mm-stage { flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; }
 .mm-canvas { position: relative; flex-shrink: 0; touch-action: none; cursor: crosshair; user-select: none; }
 .mm-mode-image { cursor: cell; }
+.mm-mode-text { cursor: text; }
+.mm-text-edit { position: absolute; transform-origin: center; box-sizing: content-box; min-width: 0; padding: 0 2px; margin: 0;
+  font-family: var(--font-body); line-height: 1.2; text-align: center; background: transparent; }
+.mm-text-actions { display: flex; gap: 6px; }
+.mm-text-actions button { flex: 1; }
 .mm-moving { cursor: grabbing; }
 .mm-loading { position: absolute; inset: 0; display: grid; place-items: center; }
 .mm-statusbar { height: 40px; flex-shrink: 0; display: flex; align-items: center; gap: 18px; white-space: nowrap; overflow: hidden; }

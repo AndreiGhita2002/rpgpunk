@@ -1,15 +1,17 @@
 import { memo, useState, type ReactNode } from 'react'
-import { ALL_LAYERS, CELL, EDGES, edgeLine, FLOORS, type GridMap, type LayerId, type MapImage, parseCell, PROPS } from './grid'
+import { ALL_LAYERS, CELL, EDGES, edgeLine, FLOORS, type GridMap, type LayerId, type MapImage, type MapText, parseCell, PROPS } from './grid'
 
 /**
- * Draws a grid map as one SVG, layers bottom to top: tiles, images, grid lines, edges, props,
- * drawing. The SVG scales to whatever box it's given (viewBox = the map in px); ``children``
+ * Draws a grid map as one SVG, layers bottom to top: tiles, images, grid lines, text on the ground,
+ * edges, props, drawing. The SVG scales to whatever box it's given (viewBox = the map in px); ``children``
  * are drawn on top in map px (the map maker's cursor highlights).
  */
-export default function GridMapView({ map, layers = ALL_LAYERS, className = '', children }: {
+export default function GridMapView({ map, layers = ALL_LAYERS, className = '', hideText, children }: {
   map: GridMap
   layers?: Record<LayerId, boolean>
   className?: string
+  /** a text not to draw (the map maker is editing it in place) */
+  hideText?: string
   children?: ReactNode
 }) {
   const W = map.cols * CELL, H = map.rows * CELL
@@ -19,6 +21,7 @@ export default function GridMapView({ map, layers = ALL_LAYERS, className = '', 
       {layers.tiles && <Tiles tiles={map.tiles} />}
       {layers.images && map.images.map((im) => <Picture key={im.id} im={im} />)}
       {layers.grid && <GridLines W={W} H={H} />}
+      {layers.text && map.texts?.map((t) => t.id !== hideText && <GroundText key={t.id} t={t} />)}
       {layers.edges && <Edges edges={map.edges} />}
       {layers.props && <Props props={map.props} />}
       {layers.draw && map.strokes.map((s, i) => (
@@ -76,6 +79,13 @@ const Edges = memo(function Edges({ edges }: { edges: GridMap['edges'] }) {
     </g>
   )
 })
+
+export function GroundText({ t }: { t: MapText }) {
+  return (
+    <text className="gridmap-text" x={t.x} y={t.y} fill={t.color} fontSize={t.size} opacity={t.opacity}
+      transform={t.rotation ? `rotate(${t.rotation} ${t.x} ${t.y})` : undefined}>{t.text}</text>
+  )
+}
 
 function GridLines({ W, H }: { W: number; H: number }) {
   const lines = []

@@ -34,6 +34,20 @@ export interface MapStroke {
   points: [number, number][]
 }
 
+/** Words written on the ground: (x, y) is the middle of the text, in map px. */
+export interface MapText {
+  id: string
+  text: string
+  x: number
+  y: number
+  /** font size in map px (a cell is CELL) */
+  size: number
+  color: string
+  /** quarter turns: 0, 90, 180 or 270 */
+  rotation: number
+  opacity: number
+}
+
 export interface GridMap {
   cols: number
   rows: number
@@ -42,6 +56,8 @@ export interface GridMap {
   edges: Record<string, EdgeId>
   images: MapImage[]
   strokes: MapStroke[]
+  /** missing on maps saved before text existed */
+  texts?: MapText[]
 }
 
 export const FLOORS: Record<FloorId, { label: string; bg: string; fg: string; glyph: string }> = {
@@ -74,7 +90,30 @@ export const EDGES: Record<EdgeId, { label: string; note: string; width: number;
 export const isProp = (id: string): id is PropId => id in PROPS
 
 export function emptyMap(cols = NEW_MAP.cols, rows = NEW_MAP.rows): GridMap {
-  return { cols, rows, tiles: {}, props: {}, edges: {}, images: [], strokes: [] }
+  return { cols, rows, tiles: {}, props: {}, edges: {}, images: [], strokes: [], texts: [] }
+}
+
+export const TEXT_SIZES: [number, string][] = [[12, 'S'], [20, 'M'], [32, 'L'], [56, 'XL']]
+export const ROTATIONS = [0, 90, 180, 270]
+/** Share Tech Mono: each character is about this many ems wide */
+const CHAR_EM = 0.55
+
+/** The box a text covers, before rotation: half width and half height in map px. */
+export const textHalfSize = (t: MapText): [number, number] => [Math.max(t.size / 2, (t.text.length * t.size * CHAR_EM) / 2), t.size * 0.6]
+
+/** Topmost text under a map point (``pad`` px of slack around it). */
+export function textAt(m: GridMap, x: number, y: number, pad = 0): MapText | null {
+  const ts = m.texts ?? []
+  for (let i = ts.length - 1; i >= 0; i--) {
+    const t = ts[i]
+    // into the text's own frame: undo its rotation around its middle
+    const a = (-t.rotation * Math.PI) / 180
+    const dx = x - t.x, dy = y - t.y
+    const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a)
+    const [hw, hh] = textHalfSize(t)
+    if (Math.abs(lx) <= hw + pad && Math.abs(ly) <= hh + pad) return t
+  }
+  return null
 }
 
 export const cellKey = (c: number, r: number) => `${c},${r}`
@@ -178,7 +217,10 @@ export function resizeMap(m: GridMap, cols: number, rows: number, anchor: [numbe
   const strokes = m.strokes
     .map((s) => ({ ...s, points: s.points.map(([x, y]) => [x + dx, y + dy] as [number, number]) }))
     .filter((s) => s.points.some(([x, y]) => x >= 0 && y >= 0 && x <= W && y <= H))
-  return { cols, rows, tiles: shiftCells(m.tiles), props: shiftCells(m.props), edges, images, strokes }
+  const texts = (m.texts ?? [])
+    .map((t) => ({ ...t, x: t.x + dx, y: t.y + dy }))
+    .filter((t) => t.x >= 0 && t.y >= 0 && t.x <= W && t.y <= H)
+  return { cols, rows, tiles: shiftCells(m.tiles), props: shiftCells(m.props), edges, images, strokes, texts }
 }
 
 export function counts(m: GridMap) {
@@ -188,6 +230,7 @@ export function counts(m: GridMap) {
     edges: Object.keys(m.edges).length,
     images: m.images.length,
     strokes: m.strokes.length,
+    text: (m.texts ?? []).length,
   }
 }
 
@@ -197,12 +240,12 @@ export const sizeLabel = (m: { cols: number; rows: number }) =>
 /** "C4 R5" for a 0-based cell. */
 export const cellLabel = (c: number, r: number) => `C${c + 1} R${r + 1}`
 
-export type LayerId = 'draw' | 'props' | 'edges' | 'grid' | 'images' | 'tiles'
+export type LayerId = 'draw' | 'props' | 'edges' | 'text' | 'grid' | 'images' | 'tiles'
 /** Top to bottom, as drawn. */
 export const LAYERS: [LayerId, string][] = [
-  ['draw', 'Drawing'], ['props', 'Props'], ['edges', 'Edges'], ['grid', 'Grid'], ['images', 'Images'], ['tiles', 'Tiles'],
+  ['draw', 'Drawing'], ['props', 'Props'], ['edges', 'Edges'], ['text', 'Text'], ['grid', 'Grid'], ['images', 'Images'], ['tiles', 'Tiles'],
 ]
-export const ALL_LAYERS: Record<LayerId, boolean> = { draw: true, props: true, edges: true, grid: true, images: true, tiles: true }
+export const ALL_LAYERS: Record<LayerId, boolean> = { draw: true, props: true, edges: true, text: true, grid: true, images: true, tiles: true }
 
 /** Brush sizes in cells (N x N). */
 export const BRUSH_SIZES = [1, 2, 3, 5]

@@ -608,6 +608,9 @@ button.thumb-new { align-items: center; justify-content: center; color: var(--gr
 .mm-hover-cell { fill: none; stroke-width: 2; }
 .mm-hover-edge { filter: drop-shadow(0 0 3px currentColor); }
 .mm-sel-box { fill: none; stroke: var(--yellow); stroke-width: 1; stroke-dasharray: 4 3; }
+.mm-hover-text { fill: none; stroke: var(--yellow); stroke-opacity: 0.5; stroke-width: 1; }
+.mm-mode-erase .mm-hover-text { stroke: var(--magenta); stroke-opacity: 1; }
+.mm-text-edit { border: 1px dashed var(--yellow); outline: none; }
 .mm-draft { fill: color-mix(in srgb, var(--cyan) 10%, transparent); stroke: var(--cyan); stroke-width: 2; stroke-dasharray: 6 4; }
 .mm-loading { color: var(--dim); background: #0d0c16; }
 .mm-statusbar { border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 80%, transparent); padding: 0 16px; color: var(--muted); font-size: 13px; }

@@ -33,6 +33,28 @@ def test_maps_are_dm_only_and_validated(dm, player):
     assert dm.get(f"/api/maps/{m['id']}").json["grid"] == g
 
 
+def test_map_texts_are_written_on_the_ground(dm):
+    assert dm.post("/api/maps", json={"grid": grid(texts=[{"x": 1, "y": 1}])}).status_code == 400
+    assert dm.post("/api/maps", json={"grid": grid(texts=[{"text": "hi", "x": "1", "y": 1}])}).status_code == 400
+    g = make_map(
+        dm,
+        texts=[
+            {"id": "t1", "text": "  NO\n  PARKING ", "x": 40, "y": 20.04, "size": 999, "color": "#00f0ff",
+             "rotation": -88, "opacity": 0.45},
+            {"text": "defaults", "x": 192, "y": 128},  # on the far corner: kept
+            {"text": "   ", "x": 10, "y": 10},  # empty: dropped
+            {"text": "gone", "x": 193, "y": 10},  # outside the 6x4 map: dropped
+        ],
+    )["grid"]
+    a, b = g["texts"]
+    assert a == {"id": "t1", "text": "NO PARKING", "x": 40, "y": 20.0, "size": 160, "color": "#00f0ff",
+                 "rotation": 270, "opacity": 0.4}
+    assert (b["text"], b["size"], b["color"], b["rotation"], b["opacity"]) == ("defaults", 20, "#e6e1f0", 0, 1.0)
+    assert b["id"]
+    # older maps saved before texts existed still load
+    assert make_map(dm)["grid"]["texts"] == []
+
+
 def test_maps_snap_to_the_board_grid(dm, player):
     m = make_map(dm)
     el = dm.post("/api/board/elements", json={"resource_id": m["id"], "x": 70, "y": 47}).json

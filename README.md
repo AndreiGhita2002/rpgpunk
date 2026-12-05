@@ -78,7 +78,8 @@ plus filled examples; git-ignored) and are skipped when it's missing.
 - **Grid maps / map maker** (DM only; `api/maps.py`, `screens/MapMaker.tsx`, `map/`): MAP MAKER in the DM top bar opens a
   full-screen editor; a map is a `gridmap` resource (`map: true`, in the MAPS tab) whose `grid` holds `cols`×`rows`
   cells of 32 px (= 2 m = one board cell): `tiles` / `props` keyed `"c,r"`, `edges` keyed `"h:c:r"` / `"v:c:r"`
-  (top / left line of cell c,r), free `images` (library image ids) and `strokes`. Undo is client-side (100 steps);
+  (top / left line of cell c,r), free `images` (library image ids), `strokes` and `texts` (words on the ground:
+  `{text, x, y, size, color, rotation, opacity}`, centred on x,y, quarter-turn rotations; TEXT mode: click and type). Undo is client-side (100 steps);
   SAVE TO ASSETS is `POST /api/maps` then `PUT /api/maps/<id>`, which also resizes placed copies (top-left kept).
   On the board a grid map always snaps to the 32 px grid and can't be stretched or rotated; dragging one shows a
   dashed landing outline. Tokens dropped over a map (server-side, topmost visible map) snap to a cell centre and
@@ -110,8 +111,8 @@ Everything has a class to hook into:
 | dock | `.dock.dock-dm` → `.dock-tabs .dock-tab.on`, `.dock-assets .thumb`, `.dock-row .dock-tool.active`, `.dock-inks .ink.on`, `.dock-widths`, `.dock-text`; `.dock.dock-player` (hex capsule, `--own` = your colour) |
 | sheet inputs | `.field.field-{text,number,textarea}`, `.stepper`, `.flagged` (uncertain import values; `.sp-review` banner, `.tab-flag`), `.skill-row`, `.weapon-card`, `.person-tag.tag-{friend,enemy,romance}` |
 | onboarding | `.screen-onboard` → `.onboard-panel`, `.token-input`, `.token-cells`, `.swatch`, `.choice-card`, `.pdf-summary`, `.wizard` (`.wizard-steps`, `.role-card`, `.wizard-nav`), `.connected-bar` |
-| map maker | `.screen-mapmaker` → `.mm-topbar`, `.mm-leave-bar`, `.mm-tools` (`.mm-mode.on`, `.mm-palette`, `.mm-pick.on`, `.mm-undo`), `.mm-main` (`.mm-canvas.mm-mode-{tile,image,edge,draw,erase}`, `.mm-statusbar`), `.mm-settings` (`.mm-dim`, `.mm-anchor-grid`, `.mm-layer.on`, `.mm-save`, `.mm-place`, `.mm-clear`) |
-| grid maps | `svg.gridmap` (`.gridmap-ground`, `.gridmap-grid`, `.gridmap-image-placeholder`), on the board `.board-element-gridmap.is-dragging` + `.gridmap-head`, `.map-ghost`, `.cell-ghost`; `.board-grid-on`; top bar `.topbar-toggle.on`, `.mapmaker-btn` |
+| map maker | `.screen-mapmaker` → `.mm-topbar`, `.mm-leave-bar`, `.mm-tools` (`.mm-mode.on`, `.mm-palette`, `.mm-pick.on`, `.mm-undo`), `.mm-main` (`.mm-canvas.mm-mode-{tile,image,edge,draw,text,erase}` > `.mm-text-edit`, `.mm-sel-box`, `.mm-hover-text`; `.mm-text-selected`, `.mm-text-actions`, `.mm-statusbar`), `.mm-settings` (`.mm-dim`, `.mm-anchor-grid`, `.mm-layer.on`, `.mm-save`, `.mm-place`, `.mm-clear`) |
+| grid maps | `svg.gridmap` (`.gridmap-ground`, `.gridmap-grid`, `.gridmap-text`, `.gridmap-image-placeholder`), on the board `.board-element-gridmap.is-dragging` + `.gridmap-head`, `.map-ghost`, `.cell-ghost`; `.board-grid-on`; top bar `.topbar-toggle.on`, `.mapmaker-btn` |
 | dialogs | `.crew-dialog` (`.crew-row`, `.crew-handle > .crew-name-input`, `.crew-sheet-cell > .crew-sheet, .crew-new-sheet`, `.crew-token`), `.profile-dialog` |
 
 Every sheet input also carries `data-path="stats.REF"` etc.
