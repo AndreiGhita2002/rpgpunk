@@ -98,8 +98,15 @@ port_blocker() {
   [ "$held" = 1 ] && return 0
   # Not a container on OrbStack's engine: a local process, or another docker engine.
   if nc -z 127.0.0.1 "$port" >/dev/null 2>&1; then
-    who=$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | awk 'NR == 2 { print $1 " (pid " $2 ")" }' || true)
-    [ -n "$who" ] || who="a process of another user (sudo lsof -nP -iTCP:$port -sTCP:LISTEN)"
+    # lsof cuts command names short (com.docker.backend -> com.docke); ps gives the whole path, which
+    # also says which app it belongs to (Docker.app, OrbStack.app, ...)
+    local pid
+    pid=$(lsof -nP -t -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | head -n 1 || true)
+    if [ -n "$pid" ]; then
+      who="$(ps -o comm= -p "$pid" 2>/dev/null || echo 'an unknown process') (pid $pid)"
+    else
+      who="a process of another user (sudo lsof -nP -iTCP:$port -sTCP:LISTEN)"
+    fi
     echo "$who"
   fi
   return 0
