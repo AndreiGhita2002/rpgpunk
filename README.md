@@ -20,7 +20,10 @@ Other CLI commands: `uv run rpgpunk users`, `uv run rpgpunk reissue <name-or-id>
 
 **Debugging against the live server** (DM only, see `backend/src/rpgpunk/remote.py`): put `RPGPUNK_REMOTE_URL` and
 `RPGPUNK_DM_TOKEN` in a git-ignored `.remote.env`, then `uv run rpgpunk remote dm/db/characters` (any GET under
-`/api`; `dm/db[/<collection>[/<id>]]` is the raw store, minus token hashes), or `make pull` to mirror db.json +
+`/api`; `dm/db[/<collection>[/<id>]]` is the raw store, minus token hashes). Writes go through the same command, as
+the DM: a JSON body makes it a POST (`remote npcs '{"template_id": "book:bodyguard"}'`; the body can also be
+`@file.json` or `-` for stdin), `-X PATCH|PUT|DELETE` picks another method, `-F file=@map.png -F name=Alley` sends
+a multipart upload, and `-n` prints the request without sending it. Or `make pull` to mirror db.json +
 uploads into `data-remote/` and `make remote-backend` to run it on :5051 (the DM token works there too).
 **SETTINGS** in the top bar (everyone) is one page: CLIENT OPTIONS (your handle and colour, and this browser's board grid)
 and, for the DM, DM OPTIONS: the table's rules (`PATCH /api/board/settings`: `snap_tokens`, `diagonal_sqrt2`, `cover_penalty`) and the crew.

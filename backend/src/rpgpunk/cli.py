@@ -4,7 +4,9 @@
   create-user [--dm] [--name] print a fresh access token for a new user
   reissue <user-id|name>      issue a new token (old one stops working)
   users                       list users
-  remote <api-path>           GET /api/<api-path> on the live server as the DM (see remote.py)
+  remote [-X M] <api-path> [body] [-F k=v|k=@file] [-n]
+                              call /api/<api-path> on the live server as the DM (see remote.py):
+                              GET, or POST with a JSON body (text, @file or -), or any method with -X
   pull [--out DIR]            mirror the live server's db.json + uploads into data-remote/
 """
 
@@ -41,8 +43,13 @@ def main(argv: list[str] | None = None) -> None:
 
     sub.add_parser("users")
 
-    rm = sub.add_parser("remote")
+    rm = sub.add_parser("remote", help="call the live server's API as the DM")
     rm.add_argument("path", help="under /api, e.g. dm/db/characters or board")
+    rm.add_argument("body", nargs="?", help="JSON body: text, @file or - for stdin (makes it a POST)")
+    rm.add_argument("-X", "--method", help="GET, POST, PATCH, PUT or DELETE")
+    rm.add_argument("-F", "--form", action="append", default=[], metavar="NAME=VALUE|NAME=@FILE",
+                    help="multipart form field or file (repeatable)")
+    rm.add_argument("-n", "--dry-run", action="store_true", help="print the request, send nothing")
 
     pl = sub.add_parser("pull")
     pl.add_argument("--out", type=Path, default=None)
@@ -54,7 +61,7 @@ def main(argv: list[str] | None = None) -> None:
         from . import remote
 
         if args.cmd == "remote":
-            remote.cmd_remote(args.path)
+            remote.cmd_remote(args.path, args.body, args.method, args.form, args.dry_run)
         else:
             remote.cmd_pull(args.out or remote.DEFAULT_PULL_DIR)
         return
