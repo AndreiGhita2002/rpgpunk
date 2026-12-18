@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api'
+import { getSfxVolume, playSounds, setSfxVolume } from '../shots'
 import { DoubleFrame } from '../theme/primitives'
 import type { BoardSettings, CharacterSummary, Me, User } from '../types'
 import CrewPanel, { ColorField, NameField } from './CrewPanel'
@@ -20,6 +21,7 @@ export default function SettingsDialog({ me, users, characters, settings, setSet
   onClose: () => void
 }) {
   const [error, setError] = useState('')
+  const [sfx, setSfx] = useState(getSfxVolume)
   const save = (fields: Partial<BoardSettings>) => {
     setError('')
     api.boardSettings(fields).then(setSettings).catch((e) => setError((e as Error).message))
@@ -50,6 +52,12 @@ export default function SettingsDialog({ me, users, characters, settings, setSet
               <label className="settings-option">
                 <input type="checkbox" checked={showGrid} onChange={(e) => setShowGrid(e.target.checked)} />
                 <span>board grid<span className="hint"> · the faint grid lines on the board (snapping applies either way)</span></span>
+              </label>
+              <label className="settings-option settings-sfx">
+                <input type="range" min={0} max={1} step={0.05} value={sfx}
+                  onChange={(e) => { setSfx(Number(e.target.value)); setSfxVolume(Number(e.target.value)) }}
+                  onPointerUp={() => playSounds([{ at: 0, sample: 'pistol-1' }])} />
+                <span>sound effects {Math.round(sfx * 100)}%<span className="hint"> · gunshots and blasts in this browser (0 = off)</span></span>
               </label>
             </section>
 

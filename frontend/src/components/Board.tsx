@@ -9,6 +9,7 @@ import GridMapView from '../map/GridMapView'
 import { CELL, METRES_PER_CELL, cellLabel, edgeLine } from '../map/grid'
 import { Terrain, cellsOutline, distance, doorCells, fmtSquares } from '../map/terrain'
 import { along, cutByCircle } from '../map/erase'
+import ShotLayer, { type Shot } from './ShotLayer'
 
 export type Tool = 'draw' | 'erase' | 'ruler' | 'grab' | 'resize' | 'rotate' | 'delete'
 
@@ -74,6 +75,9 @@ interface Props {
   setTargeting: (t: Targeting | null) => void
   /** everyone's attacks waiting to be confirmed: drawn as a line (and a blast area) */
   attacks: AttackPreview[]
+  /** confirmed attacks being played out: projectiles, blasts, damage numbers */
+  shots: Shot[]
+  onShotDone: (id: string) => void
 }
 
 type Corner = 'nw' | 'ne' | 'sw' | 'se'
@@ -183,7 +187,7 @@ const INTERACTIVE = 'button, input, select, textarea, a, video, audio, iframe, .
 export default function Board(props: Props) {
   const { me, users, characters, elements, strokes, tool, setTool, selectedId, setSelectedId, drawColor, drawWidth, characterVersion, setElements, onOpenSheet, emitPreview } = props
   const { showGrid, snapTokens, pendingPlace, onPlaced, onEditMap, rulers, emitRuler, combatRules, targeting, setTargeting, attacks } = props
-  const { diagonalSqrt2: sqrt2, coverPenalty } = props
+  const { diagonalSqrt2: sqrt2, coverPenalty, shots, onShotDone } = props
   // walls, doors and cover on the visible grid maps (movement range, aiming)
   const terrain = useMemo(() => Terrain.fromBoard(elements), [elements])
   // aiming: the square under the pointer, the attacking token (when the sheet has several), and why a click failed
@@ -924,6 +928,9 @@ export default function Board(props: Props) {
               color={a.user_color} name={a.handle} extra={a.can_fire ? `${a.dv != null ? `DV ${a.dv} · ` : ''}${Math.round(a.chance * 100)}%` : a.reason} attack />
           ))}
         </svg>
+
+        {/* confirmed attacks flying (never catches the pointer) */}
+        <ShotLayer shots={shots} elements={elements} users={users} zoom={view.zoom} world={WORLD} onDone={onShotDone} />
 
         {/* aiming an attack: catches the pointer until a target is picked (Esc cancels) */}
         {targeting && (

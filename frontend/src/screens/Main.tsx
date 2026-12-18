@@ -13,6 +13,8 @@ import { ProfileForm } from './ProfileSetup'
 import MapMaker from './MapMaker'
 import AttackPopup from '../components/AttackPopup'
 import type { Targeting } from '../combat'
+import type { Shot } from '../components/ShotLayer'
+import { unlockAudio } from '../shots'
 
 const GRID_KEY = 'rpgpunk.boardGrid'
 
@@ -56,6 +58,20 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   // combat: this viewer picking a target, and everyone's attacks waiting to be confirmed (by user id)
   const [targeting, setTargeting] = useState<Targeting | null>(null)
   const [attacks, setAttacks] = useState<Record<string, AttackPreview>>({})
+  // confirmed attacks being played on the board (only ones that arrive live, never the log's history)
+  const [shots, setShots] = useState<Shot[]>([])
+  const shotsSeen = useRef(new Set<string>())
+  const onShotDone = useCallback((id: string) => setShots((ss) => ss.filter((s) => s.id !== id)), [])
+  // browsers only let a page make sound after a click or key
+  useEffect(() => {
+    const unlock = () => unlockAudio()
+    window.addEventListener('pointerdown', unlock)
+    window.addEventListener('keydown', unlock)
+    return () => {
+      window.removeEventListener('pointerdown', unlock)
+      window.removeEventListener('keydown', unlock)
+    }
+  }, [])
   // DM: the map maker, full screen (id null = a new map); a map to drop on the board once we're back
   // n: a fresh map maker even when opening the same id again (e.g. new → new)
   const [mapMaker, setMapMaker] = useState<{ id: string | null; n?: number } | null>(null)
@@ -92,7 +108,13 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
 
   const emit = useSocket(
     {
-      'log:new': (m: LogMessage) => setLog((l) => (l.some((x) => x.id === m.id) ? l : [...l, m])),
+      'log:new': (m: LogMessage) => {
+        setLog((l) => (l.some((x) => x.id === m.id) ? l : [...l, m]))
+        if (m.type === 'attack' && m.attack && !m.attack.cancelled && !shotsSeen.current.has(m.id)) {
+          shotsSeen.current.add(m.id)
+          setShots((ss) => [...ss, { id: m.id, result: m.attack! }])
+        }
+      },
       'log:updated': (m: LogMessage) => setLog((l) => l.map((x) => (x.id === m.id ? m : x))),
       'combat:aim': (p: AttackPreview) => setAttacks((as) => ({ ...as, [p.user_id]: p })),
       'combat:cleared': ({ user_id }: { user_id: string }) => setAttacks((as) => {
@@ -272,6 +294,8 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
             targeting={targeting}
             setTargeting={setTargeting}
             attacks={Object.values(attacks)}
+            shots={shots}
+            onShotDone={onShotDone}
           />
           {Object.values(attacks).length > 0 && (
             <div className="attack-popups">

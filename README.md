@@ -94,6 +94,13 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   defend with the higher of the DV and a dodge (DEX + Evasion + 1d10). Melee: adjacent only, opposed by Evasion,
   half armour. Grenades and launchers hit everyone in the blast; flashbang / teargas / poison / sleep make each
   target roll Resist Torture/Drugs. Not modelled: shotgun shells, suppressive fire, where a miss lands.
+  Each confirmed attack that arrives live (`log:new`, never the log's history) is played on everyone's board
+  (`shots.ts` plans it, `components/ShotLayer.tsx` draws it): tracers with trails (autofire: ten rounds, the
+  beat-the-DV multiplier of them hitting), shotgun pellets, arrows, lobbed grenades, rockets, flame; a miss flies
+  past the target (an explosive lands a square or two off); blasts; and floating numbers over each target (HP lost,
+  the rolled damage for a token with no sheet, ARMOUR, MISS, DODGED, RESISTED). Sounds are trimmed recordings in
+  `frontend/public/sounds/` (credits in its CREDITS.md) pitched per weapon type, plus synthesised noise for bows,
+  flame, rockets and swings; the volume is a per-browser CLIENT OPTIONS slider (`rpgpunk.sfxVolume`).
   Any sheet can become a token (`token: {kind: "sheet", character_id}`) from the ⇲ button on the sheet:
   same square, magenta for NPCs (double border; a hireling's dashed, in its owner's colour), several per
   sheet allowed. Who gets a token's HP (its health bar) is the DM's `hp_bars` setting: "owners" (default: the DM and
@@ -161,7 +168,7 @@ Everything has a class to hook into:
 | onboarding | `.screen-onboard` → `.onboard-panel`, `.token-input`, `.token-cells`, `.swatch`, `.choice-card`, `.pdf-summary`, `.wizard` (`.wizard-steps`, `.role-card`, `.wizard-nav`), `.connected-bar` |
 | map maker | `.screen-mapmaker` → `.mm-topbar`, `.mm-leave-bar`, `.mm-tools` (`.mm-mode.on`, `.mm-palette`, `.mm-pick.on`, `.mm-undo`), `.mm-main` (`.mm-canvas.mm-mode-{tile,image,edge,draw,text,erase}` > `.mm-text-edit`, `.mm-sel-box`, `.mm-hover-text`; `.mm-text-selected`, `.mm-text-actions`, `.mm-statusbar`), `.mm-settings` (`.mm-open`, `.mm-dim`, `.mm-anchor-grid`, `.mm-layer.on`, `.mm-save`, `.mm-place`, `.mm-clear`) |
 | grid maps | `svg.gridmap` (`.gridmap-ground`, `.gridmap-grid`, `.gridmap-text`, `.gridmap-image-placeholder`), on the board `.board-element-gridmap.is-dragging` + `.gridmap-head(.is-inside) > .gridmap-edit`, `.map-ghost`, `.cell-ghost`, `svg.move-range > .move-range-fill, .move-range-edge`, `.gridmap-door-open`; `.board-grid-on`; top bar `.mapmaker-btn`, `.settings-btn` |
-| combat | sheet `.attack-btn.attack-{ranged,melee,thrown}`; board `.board-aiming`, `svg.board-aim` (`.aim-shooter`, `.aim-pick`), `.ruler-attack(.is-bad)`, `.aoe-range(.is-aiming)`, `.aim-banner > .aim-hint`; `.attack-popups > .attack-popup(.is-mine.cannot-fire)` (`--shooter`; `.ap-head`, `.ap-grid > .ap-k`, `.ap-chance > .ap-pct`, `.ap-notes`, `.ap-options label.on`, `.ap-actions > .ap-cancel, .ap-confirm`, `.ap-waiting`); log `.log-attack.attack-{hit,miss}.is-cancelled > .attack-body` (`.attack-target`, `.attack-crit`, `.attack-undo`, `.attack-cancelled`) |
+| combat | sheet `.attack-btn.attack-{ranged,melee,thrown}`; board `.board-aiming`, `svg.board-aim` (`.aim-shooter`, `.aim-pick`), `.ruler-attack(.is-bad)`, `.aoe-range(.is-aiming)`, `.aim-banner > .aim-hint`; `.attack-popups > .attack-popup(.is-mine.cannot-fire)` (`--shooter`; `.ap-head`, `.ap-grid > .ap-k`, `.ap-chance > .ap-pct`, `.ap-notes`, `.ap-options label.on`, `.ap-actions > .ap-cancel, .ap-confirm`, `.ap-waiting`); log `.log-attack.attack-{hit,miss}.is-cancelled > .attack-body` (`.attack-target`, `.attack-crit`, `.attack-undo`, `.attack-cancelled`); shots `svg.board-shots > .shot.shot-{ranged,melee,thrown}.is-{hit,miss}` (`.shot-projectile.look-{bullet,pellets,arrow,rocket,lob} > .shot-trail, .shot-head`, `.shot-flame`, `.shot-flash.flash-{muzzle,spark}`, `.shot-blast.blast-{fire,smoke,flash,teargas,poison,sleep}` > `.shot-blast-cloud, .shot-blast-core, .shot-blast-ring`, `.shot-pop.pop-{dmg,crit,miss,dodge,info}`); settings `.settings-sfx` |
 | dialogs | `.settings-dialog > .settings-body` (`.settings-section.settings-{client,dm,crew}`, `.settings-heading`, `.settings-me > .settings-me-handle`, `.settings-option`, `.settings-number`), crew `.crew-body` (`.crew-row`, `.crew-handle > .crew-name-input`, `.crew-sheet-cell > .crew-sheet, .crew-new-sheet`, `.crew-token`), `.profile-dialog` |
 
 Every sheet input also carries `data-path="stats.REF"` etc.

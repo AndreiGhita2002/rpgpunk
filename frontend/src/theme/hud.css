@@ -726,3 +726,32 @@ button.npc-stat:hover, .npc-skill:hover { border-color: var(--cyan); }
 .wr-ammo { color: var(--cyan); font-size: 12px; }
 .npc-delete-btn { border-color: color-mix(in srgb, var(--magenta) 60%, transparent); color: var(--magenta); }
 .vital-input { font-family: var(--font-head); font-weight: 700; font-size: 16px; padding: 1px 6px; }
+
+/* combat: shots played out on the board (components/ShotLayer.tsx) */
+.board-shots { --tracer: #ffd36b; }
+.shot-trail { stroke: var(--tracer); }
+.shot-head { fill: #fffbe8; filter: drop-shadow(0 0 3px var(--tracer)); }
+.look-arrow .shot-trail { stroke: #d9c9a3; }
+.look-arrow .shot-head { fill: #e8e0cc; filter: none; }
+.look-rocket .shot-trail { stroke: rgb(200 200 210 / 0.7); }
+.look-rocket .shot-head { fill: #ffb347; filter: drop-shadow(0 0 5px #ff7a1a); }
+.look-lob .shot-trail { stroke: rgb(220 220 220 / 0.5); }
+.look-lob .shot-head { fill: #6f7d5a; stroke: #1b1b1b; stroke-width: 1; filter: none; }
+.shot-flame { fill: #ff8a2a; filter: drop-shadow(0 0 6px #ff4d00); mix-blend-mode: screen; }
+.flash-muzzle { fill: #fff3c4; filter: drop-shadow(0 0 6px #ffb800); }
+.flash-spark { fill: none; stroke: #fff3c4; }
+.shot-blast-cloud { fill: rgb(255 120 30 / 0.45); }
+.shot-blast-core { fill: #fff1b0; filter: drop-shadow(0 0 10px #ff8a00); }
+.shot-blast-ring { fill: none; stroke: #ffcf7a; }
+.blast-smoke .shot-blast-cloud { fill: rgb(170 170 180 / 0.6); }
+.blast-flash .shot-blast-cloud { fill: rgb(255 255 255 / 0.85); }
+.blast-teargas .shot-blast-cloud { fill: rgb(210 220 140 / 0.55); }
+.blast-poison .shot-blast-cloud { fill: rgb(110 220 90 / 0.5); }
+.blast-sleep .shot-blast-cloud { fill: rgb(170 130 255 / 0.5); }
+.blast-smoke .shot-blast-ring, .blast-teargas .shot-blast-ring, .blast-poison .shot-blast-ring, .blast-sleep .shot-blast-ring { stroke: rgb(255 255 255 / 0.4); }
+.shot-pop { font-family: var(--font-head); font-weight: 700; letter-spacing: 1px; paint-order: stroke; stroke: var(--bg); }
+.pop-dmg { fill: #ff4d5e; }
+.pop-crit { fill: #ff2bd6; }
+.pop-miss { fill: var(--muted); }
+.pop-dodge { fill: var(--cyan); }
+.pop-info { fill: var(--yellow); }
