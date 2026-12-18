@@ -68,6 +68,8 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   (or the DM assigns one), once — `pc_token_placed` on the user stops a deleted token coming back. The DM's
   dock has a PCS tab (every player's token, whether it's on the board, plus PC sheet cards); a player has one
   token, so placing theirs again moves it. Players can drag their own token (PATCH `x`/`y` only), nothing else.
+  While a token with a sheet is dragged, a light-blue square shows its range: MOVE (less the armour penalty, sent as
+  `token.move`) squares from where the drag started, a diagonal step counting as one. It's a guide, never a limit.
   Any sheet can become a token (`token: {kind: "sheet", character_id}`) from the ⇲ button on the sheet:
   same square, magenta for NPCs, several per sheet allowed; players don't get NPC tokens' HP. A sheet
   that is a player's current character makes their PC token instead.
@@ -118,7 +120,7 @@ Everything has a class to hook into:
 | sheet inputs | `.field.field-{text,number,textarea}`, `.stepper`, `.flagged` (uncertain import values; `.sp-review` banner, `.tab-flag`), `.skill-row`, `.weapon-card`, `.person-tag.tag-{friend,enemy,romance}` |
 | onboarding | `.screen-onboard` → `.onboard-panel`, `.token-input`, `.token-cells`, `.swatch`, `.choice-card`, `.pdf-summary`, `.wizard` (`.wizard-steps`, `.role-card`, `.wizard-nav`), `.connected-bar` |
 | map maker | `.screen-mapmaker` → `.mm-topbar`, `.mm-leave-bar`, `.mm-tools` (`.mm-mode.on`, `.mm-palette`, `.mm-pick.on`, `.mm-undo`), `.mm-main` (`.mm-canvas.mm-mode-{tile,image,edge,draw,text,erase}` > `.mm-text-edit`, `.mm-sel-box`, `.mm-hover-text`; `.mm-text-selected`, `.mm-text-actions`, `.mm-statusbar`), `.mm-settings` (`.mm-open`, `.mm-dim`, `.mm-anchor-grid`, `.mm-layer.on`, `.mm-save`, `.mm-place`, `.mm-clear`) |
-| grid maps | `svg.gridmap` (`.gridmap-ground`, `.gridmap-grid`, `.gridmap-text`, `.gridmap-image-placeholder`), on the board `.board-element-gridmap.is-dragging` + `.gridmap-head(.is-inside) > .gridmap-edit`, `.map-ghost`, `.cell-ghost`; `.board-grid-on`; top bar `.topbar-toggle.on`, `.mapmaker-btn` |
+| grid maps | `svg.gridmap` (`.gridmap-ground`, `.gridmap-grid`, `.gridmap-text`, `.gridmap-image-placeholder`), on the board `.board-element-gridmap.is-dragging` + `.gridmap-head(.is-inside) > .gridmap-edit`, `.map-ghost`, `.cell-ghost`, `.move-range`; `.board-grid-on`; top bar `.topbar-toggle.on`, `.mapmaker-btn` |
 | dialogs | `.crew-dialog` (`.crew-row`, `.crew-handle > .crew-name-input`, `.crew-sheet-cell > .crew-sheet, .crew-new-sheet`, `.crew-token`), `.profile-dialog` |
 
 Every sheet input also carries `data-path="stats.REF"` etc.

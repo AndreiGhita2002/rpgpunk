@@ -124,7 +124,7 @@ def test_tokens_and_stacking(dm, player, store):
     pid = store.users.find_one(name="V")["id"]
     a = dm.post("/api/board/elements", json={"token": {"kind": "pc", "user_id": pid}, "x": 1, "y": 2}).json
     assert a["token"] == {"kind": "pc", "label": "", "user_id": pid, "handle": "", "portrait": None, "hp": None,
-                          "sheet_kind": None, "owner_id": None}
+                          "move": None, "sheet_kind": None, "owner_id": None}
     assert a["w"] == 32 and a["resource"] is None  # one board grid cell
     b = dm.post("/api/board/elements", json={"token": {"kind": "enemy", "label": "ganger"}, "x": 0, "y": 0}).json
     c = dm.post("/api/board/elements", json={"token": {"kind": "enemy"}, "x": 0, "y": 0}).json
@@ -197,6 +197,15 @@ def test_pc_token_is_automatic_and_player_movable(app, dm, player, make_player, 
     got = [e["args"][0] for e in dm_sio2.get_received() if e["name"] == "board:element"]
     assert got and got[-1]["token"]["hp"]["current"] == 3
 
+    # MOVE (less the armour penalty) for the movement range, following the sheet live
+    player.patch(f"/api/characters/{cid}", json={"path": "stats.MOVE", "value": 6})
+    assert dm.get("/api/board").json["elements"][0]["token"]["move"] == 6
+    player.patch(f"/api/characters/{cid}", json={"path": "armor.body", "value": {"name": "Metalgear", "sp": 18, "penalty": 4}})
+    got = [e["args"][0] for e in dm_sio2.get_received() if e["name"] == "board:element"]
+    assert got and got[-1]["token"]["move"] == 2
+    player.patch(f"/api/characters/{cid}", json={"path": "armor.body.penalty", "value": 9})
+    assert player.get("/api/board").json["elements"][0]["token"]["move"] == 0  # never negative
+
     # a token the DM removes isn't brought back
     dm.delete(f"/api/board/elements/{tok['id']}")
     player.post("/api/me/finish-character", json={})
@@ -266,7 +275,7 @@ def test_any_sheet_can_be_a_token(app, dm, player, store):
     assert t["kind"] == "sheet" and t["handle"] == "Ganger" and t["sheet_kind"] == "npc" and t["hp"]["max"] > 0
     # players see the token, not an NPC's HP, and can't move it
     (pt, _) = [e["token"] for e in player.get("/api/board").json["elements"]]
-    assert pt["handle"] == "Ganger" and pt["hp"] is None
+    assert pt["handle"] == "Ganger" and pt["hp"] is None and pt["move"] is None
     assert player.patch(f"/api/board/elements/{a.json['id']}", json={"x": 5}).status_code == 403
     assert dm.post("/api/board/elements", json={"token": {"kind": "sheet", "character_id": "nope"}}).status_code == 400
 

@@ -557,6 +557,8 @@ button.thumb-new { align-items: center; justify-content: center; color: var(--gr
 }
 .map-ghost { border: 2px dashed var(--cyan); background: color-mix(in srgb, var(--cyan) 5%, transparent); }
 .cell-ghost { border: 2px solid var(--yellow); background: color-mix(in srgb, var(--yellow) 12%, transparent); }
+/* how far a dragged token can move: light blue, the border less see-through than the fill */
+.move-range { border: calc(2px * var(--inv, 1)) solid rgb(135 206 250 / 0.8); background: rgb(135 206 250 / 0.15); }
 .ruler { --ruler: var(--cyan); }
 .ruler-cell { fill: color-mix(in srgb, var(--ruler) 14%, transparent); stroke: var(--ruler); }
 .ruler-line { stroke: var(--ruler); }

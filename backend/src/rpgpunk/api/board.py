@@ -146,8 +146,11 @@ def element_out(store, el: dict, for_dm: bool = True) -> dict:
         c = token_character(store, token)
         image = (c or {}).get("image")
         hp = None
+        move = None
         if c and (for_dm or c.get("kind") == "pc"):
             d = characters.derived(c)
+            # squares per move action (a square is 2 m); armour slows you down
+            move = max(0, characters._int((c.get("stats") or {}).get("MOVE")) - d["armor_penalty"])
             if d["hp_max"] > 0:
                 hp = {
                     "current": characters._int(c.get("hp_current")),
@@ -159,6 +162,7 @@ def element_out(store, el: dict, for_dm: bool = True) -> dict:
             "handle": (c or {}).get("handle", ""),
             "portrait": image if isinstance(image, str) and image else None,  # the sheet keeps a URL
             "hp": hp,  # for the token's health bar; None without a (finished) sheet
+            "move": move,  # for the movement range while dragging; None like hp
             "sheet_kind": (c or {}).get("kind"),
             "owner_id": (c or {}).get("owner_id"),
         }

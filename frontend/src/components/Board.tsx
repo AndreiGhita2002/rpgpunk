@@ -172,6 +172,8 @@ export default function Board(props: Props) {
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [mapGhost, setMapGhost] = useState<{ x: number; y: number; w: number; h: number; z: number } | null>(null)
   const [cellGhost, setCellGhost] = useState<{ x: number; y: number } | null>(null)
+  // while dragging a token with a sheet: how far it can move from where it started (a guide, never a limit)
+  const [moveRange, setMoveRange] = useState<{ c: number; r: number; n: number } | null>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
   const [view, setViewState] = useState<View>(loadView)
   const viewRef = useRef(view)
@@ -408,6 +410,11 @@ export default function Board(props: Props) {
         : undefined,
     }
     if (kind === 'move') setDraggingId(el.id)
+    const move = el.token?.move
+    if (kind === 'move' && typeof move === 'number') {
+      const [c, r] = cellOf([el.x + el.w / 2, el.y + el.h / 2])
+      setMoveRange({ c, r, n: move })
+    }
   }
   // Players: only their own character's token, and only moving it.
   const ownsToken = (el: BoardElement) => !isDm && !!el.token && (
@@ -491,6 +498,7 @@ export default function Board(props: Props) {
     setDraggingId(null)
     setMapGhost(null)
     setCellGhost(null)
+    setMoveRange(null)
     const el = elements.find((x) => x.id === d.id)
     if (!el) return
     const o = d.orig
@@ -594,6 +602,13 @@ export default function Board(props: Props) {
       >
         {/* where a dragged map will land (under the map, which goes see-through while moving) */}
         {mapGhost && <div className="map-ghost" style={{ left: mapGhost.x, top: mapGhost.y, width: mapGhost.w, height: mapGhost.h, zIndex: mapGhost.z }} />}
+        {/* MOVE squares from the start cell; a diagonal step costs one, so it's a square */}
+        {moveRange && (
+          <div className="move-range" style={{
+            left: (moveRange.c - moveRange.n) * CELL, top: (moveRange.r - moveRange.n) * CELL,
+            width: (2 * moveRange.n + 1) * CELL, height: (2 * moveRange.n + 1) * CELL,
+          }} />
+        )}
         {cellGhost && <div className="cell-ghost" style={{ left: cellGhost.x, top: cellGhost.y, width: CELL, height: CELL }} />}
         {elements.map((el) => {
           const isSel = selected?.id === el.id

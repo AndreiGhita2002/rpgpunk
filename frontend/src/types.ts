@@ -124,6 +124,8 @@ export interface BoardToken {
   portrait?: string | null
   /** pc tokens: the character's HP, for the health bar (null without a finished sheet) */
   hp?: { current: number; max: number; seriously_wounded: number } | null
+  /** pc / sheet tokens: MOVE minus the armour penalty, in squares per move (null without a sheet, or an NPC for players) */
+  move?: number | null
   /** enemy tokens: their own glyph (any unicode, e.g. an emoji; default ☠) and #rrggbb colour */
   icon?: string
   color?: string

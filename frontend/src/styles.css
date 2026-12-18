@@ -156,6 +156,7 @@ html, body, #root { margin: 0; height: 100%; }
 .gridmap-edit { pointer-events: auto; min-height: 0; padding: 0 6px; line-height: 14px; font-size: inherit; }
 .map-ghost, .cell-ghost { position: absolute; pointer-events: none; box-sizing: border-box; }
 .cell-ghost { z-index: 99997; }
+.move-range { position: absolute; z-index: 99996; pointer-events: none; box-sizing: border-box; }
 .thumb .thumb-map { position: absolute; inset: 0; width: 100%; height: 100%; }
 .topbar-toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
 
