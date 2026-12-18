@@ -9,8 +9,6 @@ export interface Targeting {
   weapon: string
   typeKey: string
   type: WeaponType
-  /** the sheet drawer's roll modifier */
-  modifier: number
 }
 
 export const attackVerb = (t: WeaponType) => (t.kind === 'melee' ? 'STRIKE' : t.kind === 'thrown' ? 'THROW' : 'SHOOT')

@@ -24,7 +24,6 @@ export default function NpcList({ me, rules, users, focusId, version, templatesV
 }) {
   const [npcs, setNpcs] = useState<Sheet[] | null>(null)
   const [error, setError] = useState('')
-  const [modifier, setModifier] = useState(0)
   const [hiddenRolls, setHiddenRolls] = useState(true)
   const [showRetired, setShowRetired] = useState(false)
   const [boxOpen, setBoxOpen] = useState(false)
@@ -49,10 +48,10 @@ export default function NpcList({ me, rules, users, focusId, version, templatesV
     const hidden = me.is_dm ? hiddenRolls : false
     try {
       if ('other' in r) {
-        const base = (s.npc?.other ?? 0) + modifier
+        const base = s.npc?.other ?? 0
         await api.roll(`1d10${base < 0 ? '' : '+'}${base}`, { label: `${s.handle}: Other skill`, hidden, character_id: s.id })
       } else if (r.dice) await api.roll(r.dice.expr, { label: r.dice.label, hidden, character_id: s.id, crits: false })
-      else await api.check({ character_id: s.id, modifier, ...r, hidden })
+      else await api.check({ character_id: s.id, ...r, hidden })
     } catch (e) {
       setError((e as Error).message)
     }
@@ -62,14 +61,13 @@ export default function NpcList({ me, rules, users, focusId, version, templatesV
     const key = s.derived.weapon_types?.[i]
     const type = key ? rules.combat.weapon_types[key] : undefined
     if (!key || !type) return
-    onAttack({ characterId: s.id, handle: s.handle || '?', weaponIndex: i, weapon: s.weapons[i]?.name ?? '', typeKey: key, type, modifier })
+    onAttack({ characterId: s.id, handle: s.handle || '?', weaponIndex: i, weapon: s.weapons[i]?.name ?? '', typeKey: key, type })
   }
 
   return (
     <div className="npc-list">
       <div className="sheet-tools npc-list-tools">
         {me.is_dm && <button className="npc-new" onClick={() => setBoxOpen(true)}>+ NEW NPC</button>}
-        <label>roll mod <input type="number" value={modifier} onChange={(e) => setModifier(parseInt(e.target.value) || 0)} /></label>
         {me.is_dm && (
           <label><input type="checkbox" checked={hiddenRolls} onChange={(e) => setHiddenRolls(e.target.checked)} /> hidden rolls</label>
         )}

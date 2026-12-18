@@ -74,7 +74,7 @@ function describe(e: SheetEdit) {
  * The character sheet (SheetPanel in the design canvas): read-only by default, ✎ EDIT turns
  * on edit controls for this viewer only. Every change is one PATCH and one edit-log row.
  */
-export default function SheetPanel({ sheet, rules, users, isDm, onChange, onRoll, onAttack, forceEdit, flagged }: {
+export default function SheetPanel({ sheet, rules, users, isDm, onChange, onRoll, onAttack, onDelete, forceEdit, flagged }: {
   sheet: Sheet
   rules: Rules
   users: User[]
@@ -83,6 +83,8 @@ export default function SheetPanel({ sheet, rules, users, isDm, onChange, onRoll
   onRoll?: (r: RollRequest) => void
   /** SHOOT / STRIKE / THROW: pick a target on the board for this weapon row */
   onAttack?: (weaponIndex: number) => void
+  /** shown as a delete button in edit mode */
+  onDelete?: () => void
   /** always in edit mode (character creation) */
   forceEdit?: boolean
   flagged?: Set<string>
@@ -171,6 +173,9 @@ export default function SheetPanel({ sheet, rules, users, isDm, onChange, onRoll
           <button className={`sp-edit ${ed ? 'on' : ''}`} aria-pressed={ed} onClick={() => setEditing((x) => !x)}>
             {ed ? '✓ DONE' : '✎ EDIT'}
           </button>
+        )}
+        {ed && !forceEdit && onDelete && (
+          <button className="sp-delete btn-danger" onClick={onDelete}>delete</button>
         )}
         {isDm && !sheet.draft && (
           // Drops a map token for this sheet (portrait + health bar); the dock still places the full sheet card.

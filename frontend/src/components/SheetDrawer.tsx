@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import type { CharacterSummary, Me, Rules, Sheet, User } from '../types'
-import ImportDialog from './ImportDialog'
 import SheetPanel, { type RollRequest } from './sheet/SheetPanel'
 import type { Targeting } from '../combat'
 import NpcList from './npc/NpcList'
@@ -32,9 +31,7 @@ export default function SheetDrawer({ me, rules, users, characters, characterId,
 }) {
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [error, setError] = useState('')
-  const [modifier, setModifier] = useState(0)
   const [hiddenNpcRolls, setHiddenNpcRolls] = useState(true)
-  const [importing, setImporting] = useState(false)
 
   const npcs = characters.filter((c) => c.kind === 'npc')
   const [fetchedNpc, setFetchedNpc] = useState<string | null>(null)
@@ -58,7 +55,7 @@ export default function SheetDrawer({ me, rules, users, characters, characterId,
     const hide = me.is_dm && sheet.kind === 'npc' ? hiddenNpcRolls : false
     try {
       if (r.dice) await api.roll(r.dice.expr, { label: r.dice.label, hidden: hide, character_id: sheet.id, crits: false })
-      else await api.check({ character_id: sheet.id, modifier, ...r, hidden: hide })
+      else await api.check({ character_id: sheet.id, ...r, hidden: hide })
     } catch (e) {
       setError((e as Error).message)
     }
@@ -68,10 +65,14 @@ export default function SheetDrawer({ me, rules, users, characters, characterId,
     const key = sheet?.derived.weapon_types?.[i]
     const type = key ? rules.combat.weapon_types[key] : undefined
     if (!sheet || !key || !type) return
-    onAttack({ characterId: sheet.id, handle: sheet.handle || '?', weaponIndex: i, weapon: sheet.weapons[i]?.name ?? '', typeKey: key, type, modifier })
+    onAttack({ characterId: sheet.id, handle: sheet.handle || '?', weaponIndex: i, weapon: sheet.weapons[i]?.name ?? '', typeKey: key, type })
   }
 
   const onChange = useCallback((s: Sheet) => setSheet(s), [])
+  const deleteSheet = () => {
+    if (!sheet || !confirm(`Delete ${sheet.handle || 'this character'} permanently?`)) return
+    api.deleteCharacter(sheet.id).then(() => setCharacterId(null)).catch((e) => setError(e.message))
+  }
   const pcs = characters.filter((c) => c.kind === 'pc')
   const ownerColor = (c: CharacterSummary) => users.find((u) => u.id === c.owner_id)?.color ?? 'var(--pink)'
   // players: the list only once they have an NPC of their own (a hireling)
@@ -100,24 +101,15 @@ export default function SheetDrawer({ me, rules, users, characters, characterId,
         <NpcList me={me} rules={rules} users={users} focusId={characterId === NPC_LIST ? null : characterId}
           version={npcVersion} templatesVersion={templatesVersion} onAttack={onAttack} />
       )}
-      {sheet && !npcOpen && (
+      {sheet && !npcOpen && me.is_dm && sheet.kind === 'npc' && (
         <div className="sheet-tools">
-          <label>roll mod <input type="number" value={modifier} onChange={(e) => setModifier(parseInt(e.target.value) || 0)} /></label>
-          {me.is_dm && sheet.kind === 'npc' && (
-            <label><input type="checkbox" checked={hiddenNpcRolls} onChange={(e) => setHiddenNpcRolls(e.target.checked)} /> hidden rolls</label>
-          )}
-          {me.is_dm && <button className="sheet-import" onClick={() => setImporting(true)}>⇪ import</button>}
-          {me.is_dm && (
-            <button className="btn-danger" onClick={() => confirm(`Delete ${sheet.handle || 'this character'} permanently?`) && api.deleteCharacter(sheet.id).then(() => setCharacterId(null))}>
-              delete
-            </button>
-          )}
+          <label><input type="checkbox" checked={hiddenNpcRolls} onChange={(e) => setHiddenNpcRolls(e.target.checked)} /> hidden rolls</label>
         </div>
       )}
-      {importing && sheet && <ImportDialog sheet={sheet} onDone={setSheet} onClose={() => setImporting(false)} />}
       {error && <div className="alert alert-error">✕ {error}</div>}
       {npcOpen ? null : sheet ? (
-        <SheetPanel key={sheet.id} sheet={sheet} rules={rules} users={users} isDm={me.is_dm} onChange={onChange} onRoll={roll} onAttack={attack} />
+        <SheetPanel key={sheet.id} sheet={sheet} rules={rules} users={users} isDm={me.is_dm} onChange={onChange} onRoll={roll} onAttack={attack}
+          onDelete={me.is_dm ? deleteSheet : undefined} />
       ) : (
         <p className="hint drawer-empty">{me.is_dm ? 'pick a sheet above' : 'no sheet yet'}</p>
       )}

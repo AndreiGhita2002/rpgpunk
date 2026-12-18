@@ -690,7 +690,7 @@ export default function Board(props: Props) {
       return
     }
     const target = hit && hit.id !== shooter.id ? { element_id: hit.id } : { cell: cellOf(p) }
-    api.aim({ character_id: targeting.characterId, weapon: targeting.weaponIndex, from_element: shooter.id, target, modifier: targeting.modifier })
+    api.aim({ character_id: targeting.characterId, weapon: targeting.weaponIndex, from_element: shooter.id, target })
       .then(() => {
         setTargeting(null)
         shareRuler(null)
