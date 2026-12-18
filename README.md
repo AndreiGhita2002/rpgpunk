@@ -70,6 +70,17 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   token, so placing theirs again moves it. Players can drag their own token (PATCH `x`/`y` only), nothing else.
   While a token with a sheet is dragged, a light-blue square shows its range: MOVE (less the armour penalty, sent as
   `token.move`) squares from where the drag started, a diagonal step counting as one. It's a guide, never a limit.
+- **Combat** (`combat.py` rules, `api/combat.py`): each weapon row resolves to a book weapon type by its name
+  (`derived.weapon_types`; an explicit `type` on the row wins, for custom weapons later). Its sheet card gets
+  ⌖ SHOOT / STRIKE / THROW: pick the attacker's token (if the sheet has several), then a target token or square,
+  with a ruler showing the range-table DV (thrown: 25 m max; explosives show their red 5 × 5 blast area).
+  `POST /api/combat/aim` stores the plan and broadcasts `combat:aim`: everyone sees the popup (odds, damage range,
+  aimed shot / autofire options), only the shooter can change it, cancel or confirm (`/confirm` rolls, spends ammo,
+  applies damage and armour ablation to sheet tokens, and logs a `type: "attack"` entry). The DM's ⟲ undo on that
+  entry (`POST /api/combat/<log_id>/undo`) puts HP, armour and ammo back relative to now. Ranged: REF 8+ targets
+  defend with the higher of the DV and a dodge (DEX + Evasion + 1d10). Melee: adjacent only, opposed by Evasion,
+  half armour. Grenades and launchers hit everyone in the blast; flashbang / teargas / poison / sleep make each
+  target roll Resist Torture/Drugs. Not modelled: cover, walls, shotgun shells, suppressive fire, where a miss lands.
   Any sheet can become a token (`token: {kind: "sheet", character_id}`) from the ⇲ button on the sheet:
   same square, magenta for NPCs, several per sheet allowed; players don't get NPC tokens' HP. A sheet
   that is a player's current character makes their PC token instead.
@@ -121,6 +132,7 @@ Everything has a class to hook into:
 | onboarding | `.screen-onboard` → `.onboard-panel`, `.token-input`, `.token-cells`, `.swatch`, `.choice-card`, `.pdf-summary`, `.wizard` (`.wizard-steps`, `.role-card`, `.wizard-nav`), `.connected-bar` |
 | map maker | `.screen-mapmaker` → `.mm-topbar`, `.mm-leave-bar`, `.mm-tools` (`.mm-mode.on`, `.mm-palette`, `.mm-pick.on`, `.mm-undo`), `.mm-main` (`.mm-canvas.mm-mode-{tile,image,edge,draw,text,erase}` > `.mm-text-edit`, `.mm-sel-box`, `.mm-hover-text`; `.mm-text-selected`, `.mm-text-actions`, `.mm-statusbar`), `.mm-settings` (`.mm-open`, `.mm-dim`, `.mm-anchor-grid`, `.mm-layer.on`, `.mm-save`, `.mm-place`, `.mm-clear`) |
 | grid maps | `svg.gridmap` (`.gridmap-ground`, `.gridmap-grid`, `.gridmap-text`, `.gridmap-image-placeholder`), on the board `.board-element-gridmap.is-dragging` + `.gridmap-head(.is-inside) > .gridmap-edit`, `.map-ghost`, `.cell-ghost`, `.move-range`; `.board-grid-on`; top bar `.topbar-toggle.on`, `.mapmaker-btn` |
+| combat | sheet `.attack-btn.attack-{ranged,melee,thrown}`; board `.board-aiming`, `svg.board-aim` (`.aim-shooter`, `.aim-pick`), `.ruler-attack(.is-bad)`, `.aoe-range(.is-aiming)`, `.aim-banner > .aim-hint`; `.attack-popups > .attack-popup(.is-mine.cannot-fire)` (`--shooter`; `.ap-head`, `.ap-grid > .ap-k`, `.ap-chance > .ap-pct`, `.ap-notes`, `.ap-options label.on`, `.ap-actions > .ap-cancel, .ap-confirm`, `.ap-waiting`); log `.log-attack.attack-{hit,miss}.is-cancelled > .attack-body` (`.attack-target`, `.attack-crit`, `.attack-undo`, `.attack-cancelled`) |
 | dialogs | `.crew-dialog` (`.crew-row`, `.crew-handle > .crew-name-input`, `.crew-sheet-cell > .crew-sheet, .crew-new-sheet`, `.crew-token`), `.profile-dialog` |
 
 Every sheet input also carries `data-path="stats.REF"` etc.

@@ -224,6 +224,8 @@ def _int(v: Any) -> int:
 
 
 def derived(sheet: dict) -> dict:
+    from .combat import weapon_type  # combat imports this module
+
     stats = {s: _int(sheet.get("stats", {}).get(s)) for s in rules.STATS}
     hp_max = rules.hit_points(stats["BODY"], stats["WILL"])
     sw = rules.seriously_wounded_threshold(hp_max)
@@ -262,6 +264,8 @@ def derived(sheet: dict) -> dict:
         "skill_base": skill_base,
         "multi_skill_base": multi_base,
         "humanity_loss": humanity_loss,
+        # what each weapon row is by the book (combat.WEAPON_TYPES key, or None), for SHOOT / STRIKE / THROW
+        "weapon_types": [weapon_type(w) if isinstance(w, dict) else None for w in sheet.get("weapons") or []],
     }
 
 

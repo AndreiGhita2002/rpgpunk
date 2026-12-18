@@ -559,6 +559,35 @@ button.thumb-new { align-items: center; justify-content: center; color: var(--gr
 .cell-ghost { border: 2px solid var(--yellow); background: color-mix(in srgb, var(--yellow) 12%, transparent); }
 /* how far a dragged token can move: light blue, the border less see-through than the fill */
 .move-range { border: calc(2px * var(--inv, 1)) solid rgb(135 206 250 / 0.8); background: rgb(135 206 250 / 0.15); }
+/* combat: an explosive's 5 x 5 blast area, red like the move range is blue */
+.aoe-range { border: calc(2px * var(--inv, 1)) solid rgb(255 60 60 / 0.85); background: rgb(255 60 60 / 0.18); }
+.aoe-range.is-aiming { border-style: dashed; }
+.ruler-attack { --ruler: var(--magenta); }
+.ruler.is-bad { --ruler: var(--muted); }
+.ruler.is-bad .ruler-label { text-decoration: line-through; }
+.aim-shooter { fill: none; stroke: var(--magenta); }
+.aim-pick { fill: color-mix(in srgb, var(--magenta) 20%, transparent); stroke: var(--magenta); stroke-dasharray: 4 3; }
+.aim-banner { background: var(--panel); border: 1px solid var(--magenta); color: var(--magenta); padding: 6px 10px; font-family: var(--font-head); letter-spacing: 1px; }
+.aim-banner .aim-hint { color: var(--text); font-family: var(--font-body); letter-spacing: 0; }
+.attack-popup { background: color-mix(in srgb, var(--panel) 96%, transparent); border: 3px double var(--shooter, var(--magenta)); font-size: 13px; }
+.attack-popup.is-mine { box-shadow: 0 0 18px color-mix(in srgb, var(--shooter, var(--magenta)) 45%, transparent); }
+.ap-head { font-family: var(--font-head); letter-spacing: 1px; }
+.ap-who { color: var(--shooter, var(--magenta)); }
+.ap-target { color: var(--magenta); }
+.ap-k { color: var(--muted); }
+.ap-pct { font-family: var(--font-head); font-size: 26px; color: var(--cyan); }
+.ap-reason, .ap-error { color: var(--magenta); }
+.ap-notes { color: var(--muted); font-size: 12px; }
+.ap-options label.on { color: var(--yellow); }
+.ap-confirm { background: var(--magenta); color: var(--bg); border: none; font-family: var(--font-head); font-weight: 700; letter-spacing: 1px; padding: 6px 14px; }
+.ap-confirm:disabled { opacity: 0.4; }
+.log-attack .attack-body { color: var(--muted); font-size: 12px; }
+.log-attack.attack-hit .log-result { color: var(--magenta); }
+.log-attack.is-cancelled { opacity: 0.55; }
+.log-attack.is-cancelled .log-text { text-decoration: line-through; }
+.attack-crit { color: var(--yellow); }
+.attack-cancelled { color: var(--magenta); }
+.attack-btn { color: var(--magenta); border-color: var(--magenta); }
 .ruler { --ruler: var(--cyan); }
 .ruler-cell { fill: color-mix(in srgb, var(--ruler) 14%, transparent); stroke: var(--ruler); }
 .ruler-line { stroke: var(--ruler); }

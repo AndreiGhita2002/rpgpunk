@@ -195,4 +195,11 @@ def as_public_dict() -> dict:
         "book_prompts": book_prompts(),
         "people_tags": PEOPLE_TAGS,
         "rows": {"weapons": WEAPON_ROWS, "gear": GEAR_ROWS},
+        "combat": _combat_rules(),
     }
+
+
+def _combat_rules() -> dict:
+    from .combat import public_rules  # combat imports this module
+
+    return public_rules()

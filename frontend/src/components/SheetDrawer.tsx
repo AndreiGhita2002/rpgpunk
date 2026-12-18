@@ -3,12 +3,13 @@ import { api } from '../api'
 import type { CharacterSummary, Me, Rules, Sheet, User } from '../types'
 import ImportDialog from './ImportDialog'
 import SheetPanel, { type RollRequest } from './sheet/SheetPanel'
+import type { Targeting } from '../combat'
 
 /**
  * Left drawer: your character sheet. The DM gets the SHEET ▸ chips to switch between every PC,
  * plus NPCs; players can switch to sheets the DM has put on the board.
  */
-export default function SheetDrawer({ me, rules, users, characters, characterId, setCharacterId, version, hidden }: {
+export default function SheetDrawer({ me, rules, users, characters, characterId, setCharacterId, version, hidden, onAttack }: {
   me: Me
   rules: Rules
   users: User[]
@@ -17,6 +18,8 @@ export default function SheetDrawer({ me, rules, users, characters, characterId,
   setCharacterId: (id: string | null) => void
   version: number
   hidden: boolean
+  /** SHOOT / STRIKE / THROW: pick a target on the board */
+  onAttack: (t: Targeting) => void
 }) {
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [error, setError] = useState('')
@@ -43,6 +46,13 @@ export default function SheetDrawer({ me, rules, users, characters, characterId,
     } catch (e) {
       setError((e as Error).message)
     }
+  }
+
+  const attack = (i: number) => {
+    const key = sheet?.derived.weapon_types?.[i]
+    const type = key ? rules.combat.weapon_types[key] : undefined
+    if (!sheet || !key || !type) return
+    onAttack({ characterId: sheet.id, handle: sheet.handle || '?', weaponIndex: i, weapon: sheet.weapons[i]?.name ?? '', typeKey: key, type, modifier })
   }
 
   const newNpc = async () => {
@@ -94,7 +104,7 @@ export default function SheetDrawer({ me, rules, users, characters, characterId,
       {importing && sheet && <ImportDialog sheet={sheet} onDone={setSheet} onClose={() => setImporting(false)} />}
       {error && <div className="alert alert-error">✕ {error}</div>}
       {sheet ? (
-        <SheetPanel key={sheet.id} sheet={sheet} rules={rules} users={users} isDm={me.is_dm} onChange={onChange} onRoll={roll} />
+        <SheetPanel key={sheet.id} sheet={sheet} rules={rules} users={users} isDm={me.is_dm} onChange={onChange} onRoll={roll} onAttack={attack} />
       ) : (
         <p className="hint drawer-empty">{me.is_dm ? 'pick a sheet above' : 'no sheet yet'}</p>
       )}

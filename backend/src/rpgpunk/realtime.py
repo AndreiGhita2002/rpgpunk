@@ -71,6 +71,9 @@ def _register_handlers() -> None:
             # a ruler doesn't outlive its socket
             socketio.emit("board:ruler", {"user_id": uid, "a": None, "b": None}, to="all")
             if not still_online:
+                from .api.combat import drop_pending
+
+                drop_pending(uid)  # nobody left to confirm their attack
                 emit_all("presence", {"user_id": uid, "online": False})
 
     @socketio.on("board:preview")

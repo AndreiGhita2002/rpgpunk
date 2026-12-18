@@ -41,6 +41,101 @@ export interface Rules {
   book_prompts: string[]
   people_tags: string[]
   rows: Record<string, number>
+  combat: CombatRules
+}
+
+/** a weapon type by the book (combat.py WEAPON_TYPES) */
+export interface WeaponType {
+  name: string
+  kind: 'ranged' | 'melee' | 'thrown'
+  skill: string
+  dmg: string
+  mag: number
+  rof: number
+  /** row of the range table (null: melee) */
+  row: string | null
+  /** autofire multiplier cap (0: no autofire) */
+  autofire: number
+  explosive: boolean
+  effect: Record<string, unknown> | null
+}
+
+export interface CombatRules {
+  /** upper bound of each range band, in m */
+  bands: number[]
+  band_labels: string[]
+  single_shot: Record<string, (number | null)[]>
+  autofire: Record<string, (number | null)[]>
+  row_names: Record<string, string>
+  weapon_types: Record<string, WeaponType>
+  aimed_penalty: number
+  throw_max_m: number
+  melee_reach: number
+  blast_radius: number
+  metres_per_square: number
+}
+
+/** an attack waiting for its shooter to confirm, shown to everyone */
+export interface AttackPreview {
+  id: string
+  user_id: string
+  user_name: string
+  user_color: string
+  character_id: string
+  handle: string
+  weapon_index: number
+  weapon: string
+  type: string
+  type_name: string
+  kind: WeaponType['kind']
+  from_element: string
+  from_cell: [number, number]
+  target: { element_id: string | null; cell: [number, number]; name: string }
+  squares: number
+  metres: number
+  dv: number | null
+  defence: string
+  skill: string
+  base: number
+  modifier: number
+  seriously_wounded: boolean
+  aimed: boolean
+  autofire: boolean
+  allowed: { aimed: boolean; autofire: boolean }
+  chance: number
+  damage: { expr: string; min: number; max: number } | null
+  notes: string[]
+  area: { c0: number; r0: number; c1: number; r1: number } | null
+  ammo: { left: number | null; cost: number }
+  can_fire: boolean
+  reason: string
+  dm_only: boolean
+}
+
+export interface CheckRoll { total: number; d10: number; crit: 'success' | 'failure' | null; crit_roll: number | null; base: number }
+
+export interface AttackHit { loc: string; sp: number; effective_sp: number; through: number; hp_loss: number; ablate: number; crit: boolean; doubled: boolean }
+
+export interface AttackResult {
+  preview: AttackPreview
+  attack: CheckRoll
+  dodge?: CheckRoll | null
+  defence: number | null
+  hit: boolean
+  damage: { expr: string; rolls: number[]; total: number; crit: boolean; multiplier?: number } | null
+  targets: {
+    name: string
+    character_id: string | null
+    hit?: AttackHit
+    dodge?: CheckRoll
+    escaped?: boolean
+    resist?: { roll: CheckRoll; dv: number; passed: boolean; fail: string; damage?: { total: number } }
+    hp_after?: number
+  }[]
+  notes: string[]
+  ammo_left?: number
+  cancelled: boolean
+  cancelled_by?: string
 }
 
 export interface Derived {
@@ -54,6 +149,8 @@ export interface Derived {
   armor_penalty: number
   skill_base: Record<string, number>
   multi_skill_base: Record<string, number[]>
+  /** each weapon row's type by the book (a CombatRules.weapon_types key), or null */
+  weapon_types: (string | null)[]
   humanity_loss: number
 }
 
@@ -203,12 +300,14 @@ export interface RollResult {
 export interface LogMessage {
   id: string
   ts: number
-  type: 'chat' | 'roll'
+  type: 'chat' | 'roll' | 'attack'
   user_id: string
   user_name: string
   user_color: string
   text: string
   roll: RollResult | null
+  /** type attack: the whole resolution (shooter, odds, dice, what it did) */
+  attack?: AttackResult
   hidden: boolean
 }
 
@@ -217,7 +316,7 @@ export interface SheetEdit {
   ts: number
   user_id: string
   user_name: string
-  source: 'edit' | 'pdf' | 'undo'
+  source: 'edit' | 'pdf' | 'undo' | 'attack'
   changes: { path: string; old: unknown; new: unknown }[]
   undone: boolean
   undo_of: string | null

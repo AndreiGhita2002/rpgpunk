@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError } from '../api'
 import { useSocket } from '../socket'
-import type { BoardElement, BoardSettings, CharacterSummary, LogMessage, Me, Resource, Rules, Stroke, TokenPreset, User } from '../types'
+import type { AttackPreview, BoardElement, BoardSettings, CharacterSummary, LogMessage, Me, Resource, Rules, Stroke, TokenPreset, User } from '../types'
 import Board, { type BoardPreview, type SharedRuler, type Tool } from '../components/Board'
 import Dock from '../components/Dock'
 import SheetDrawer from '../components/SheetDrawer'
@@ -11,6 +11,8 @@ import ImportDialog from '../components/ImportDialog'
 import { DoubleFrame, Wordmark } from '../theme/primitives'
 import { ProfileForm } from './ProfileSetup'
 import MapMaker from './MapMaker'
+import AttackPopup from '../components/AttackPopup'
+import type { Targeting } from '../combat'
 
 const GRID_KEY = 'rpgpunk.boardGrid'
 
@@ -47,6 +49,9 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   const [tokenPresets, setTokenPresets] = useState<TokenPreset[]>([])
   // everyone else's rulers, live over the socket
   const [rulers, setRulers] = useState<Record<string, SharedRuler>>({})
+  // combat: this viewer picking a target, and everyone's attacks waiting to be confirmed (by user id)
+  const [targeting, setTargeting] = useState<Targeting | null>(null)
+  const [attacks, setAttacks] = useState<Record<string, AttackPreview>>({})
   // DM: the map maker, full screen (id null = a new map); a map to drop on the board once we're back
   // n: a fresh map maker even when opening the same id again (e.g. new → new)
   const [mapMaker, setMapMaker] = useState<{ id: string | null; n?: number } | null>(null)
@@ -75,6 +80,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
       setTokenPresets(b.token_presets ?? [])
     })
     api.log().then(setLog)
+    api.pendingAttacks().then((ps) => setAttacks(Object.fromEntries(ps.map((p) => [p.user_id, p]))))
   }, [loadCharacters, loadResources])
 
   const bump = (id: string) => setCharVersion((v) => ({ ...v, [id]: (v[id] ?? 0) + 1 }))
@@ -82,6 +88,13 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   const emit = useSocket(
     {
       'log:new': (m: LogMessage) => setLog((l) => (l.some((x) => x.id === m.id) ? l : [...l, m])),
+      'log:updated': (m: LogMessage) => setLog((l) => l.map((x) => (x.id === m.id ? m : x))),
+      'combat:aim': (p: AttackPreview) => setAttacks((as) => ({ ...as, [p.user_id]: p })),
+      'combat:cleared': ({ user_id }: { user_id: string }) => setAttacks((as) => {
+        const next = { ...as }
+        delete next[user_id]
+        return next
+      }),
       'board:element': (el: BoardElement) => {
         setElements((els) => {
           const i = els.findIndex((x) => x.id === el.id)
@@ -214,6 +227,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
           setCharacterId={setSheetId}
           version={sheetId ? charVersion[sheetId] ?? 0 : 0}
           hidden={!sheetOpen}
+          onAttack={(t) => { setTargeting(t); setSelectedId(null) }}
         />
         <button className="drawer-tab drawer-tab-left" onClick={() => setSheetOpen((o) => !o)} aria-expanded={sheetOpen}
           aria-label={sheetOpen ? 'Collapse character sheet' : 'Open character sheet'}>
@@ -243,7 +257,16 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
             pendingPlace={pendingPlace}
             onPlaced={() => setPendingPlace(null)}
             onEditMap={(id) => setMapMaker({ id })}
+            combatRules={rules.combat}
+            targeting={targeting}
+            setTargeting={setTargeting}
+            attacks={Object.values(attacks)}
           />
+          {Object.values(attacks).length > 0 && (
+            <div className="attack-popups">
+              {Object.values(attacks).map((p) => <AttackPopup key={p.user_id} preview={p} mine={p.user_id === me.id} />)}
+            </div>
+          )}
           <Dock
             me={me}
             users={users}

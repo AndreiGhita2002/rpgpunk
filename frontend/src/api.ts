@@ -1,5 +1,5 @@
 import type {
-  BoardElement, BoardSettings, CharacterSummary, ImportResult, LogMessage, Me, Resource, Rules, Sheet, SheetEdit, Stroke, TokenPreset, User,
+  AttackPreview, BoardElement, BoardSettings, CharacterSummary, ImportResult, LogMessage, Me, Resource, Rules, Sheet, SheetEdit, Stroke, TokenPreset, User,
 } from './types'
 import type { GridMap } from './map/grid'
 
@@ -120,4 +120,21 @@ export const api = {
     modifier?: number
     hidden?: boolean
   }) => post<LogMessage>('/api/log/check', body),
+
+  // combat: aim (shown to everyone), then confirm or cancel; the DM can undo an attack from the log
+  aim: (body: AimRequest) => post<AttackPreview>('/api/combat/aim', body),
+  cancelAim: () => del('/api/combat/aim'),
+  confirmAttack: () => post<LogMessage>('/api/combat/confirm'),
+  pendingAttacks: () => get<AttackPreview[]>('/api/combat/pending'),
+  undoAttack: (logId: string) => post<LogMessage>(`/api/combat/${logId}/undo`),
+}
+
+export interface AimRequest {
+  character_id: string
+  weapon: number
+  from_element: string
+  target: { element_id: string } | { cell: [number, number] }
+  aimed?: boolean
+  autofire?: boolean
+  modifier?: number
 }

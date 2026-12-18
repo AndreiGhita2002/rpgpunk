@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../../api'
 import type { Rules, Sheet } from '../../types'
 import { Pips, SectionRule } from '../../theme/primitives'
+import { attackVerb } from '../../combat'
 import { addRow, AutoText, type Commit, Field, num, type Pending, removeRow, Stepper } from './fields'
 
 export interface RollRequest {
@@ -22,6 +23,8 @@ export interface Ctx {
   commit: Commit
   pending: Pending
   roll?: (r: RollRequest) => void
+  /** SHOOT / STRIKE / THROW with weapon row i (pick a target on the board) */
+  attack?: (weaponIndex: number) => void
   color: string
   playerName: string
   /** paths to outline (uncertain PDF import values) */
@@ -298,6 +301,8 @@ export function GearTab(c: Ctx) {
             const ammo = pending.value(`${base}.ammo`, num(w.ammo))
             const atk = w.skill ? sheet.derived.skill_base[w.skill] : undefined
             const meta = [w.dmg, w.rof && `ROF ${w.rof}`, mag && `mag ${mag}`].filter(Boolean).join(' · ')
+            const typeKey = sheet.derived.weapon_types?.[i] ?? null
+            const wtype = typeKey ? rules.combat.weapon_types[typeKey] : undefined
             return (
               <div key={i} className="weapon-card">
                 <div className="weapon-top"><span>{w.name}</span><span className="muted small">{meta}</span></div>
@@ -319,6 +324,11 @@ export function GearTab(c: Ctx) {
                     onClick={() => roll?.({ skill: w.skill })}>ATK {atk !== undefined ? `+${atk}` : ''}</button>
                   <button className="dmg-btn" disabled={!roll || !DICE_RE.test(w.dmg ?? '')}
                     onClick={() => roll?.({ dice: { expr: w.dmg.trim(), label: `${w.name} DMG` } })}>DMG {w.dmg}</button>
+                  {c.attack && c.canEdit && (
+                    <button className={`attack-btn attack-${wtype?.kind ?? 'unknown'}`} disabled={!wtype}
+                      title={wtype ? `${wtype.name}: pick a target on the board` : `don't know what kind of weapon "${w.name}" is (rename it to its book type, e.g. Heavy Pistol)`}
+                      onClick={() => c.attack!(i)}>⌖ {wtype ? attackVerb(wtype) : 'SHOOT'}</button>
+                  )}
                 </div>
               </div>
             )

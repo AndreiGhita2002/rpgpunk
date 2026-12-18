@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../api'
-import type { LogMessage, Me, RollResult } from '../types'
+import type { AttackResult, CheckRoll, LogMessage, Me, RollResult } from '../types'
 import { timeHM } from '../theme/primitives'
 
 const DICE = [4, 6, 8, 10, 12, 20, 100]
@@ -102,7 +102,7 @@ export default function LogDrawer({ me, messages, hidden, onLoadOlder }: {
       <header className="frame-title log-title"><span>▸ GAME LOG</span><span>{me.is_dm ? 'DM' : '⇥'}</span></header>
       <div className="log-messages" ref={listRef} onScroll={onScroll} role="log" aria-live="polite">
         {!more && <div className="hint log-start">— start of the log —</div>}
-        {messages.map((m) => <LogEntry key={m.id} m={m} />)}
+        {messages.map((m) => (m.type === 'attack' && m.attack ? <AttackEntry key={m.id} m={m} a={m.attack} me={me} /> : <LogEntry key={m.id} m={m} />))}
         {!messages.length && <div className="hint">nothing yet — say hi, or roll something</div>}
       </div>
       <div className="log-input">
@@ -162,6 +162,54 @@ function LogEntry({ m }: { m: LogMessage }) {
         {m.type === 'chat' ? m.text : veiled ? 'rolled in the dark ▒▒▒' : `${m.hidden ? '◐ ' : ''}${rollText(m.roll!)}`}
       </span>
       {m.roll && <span className="log-result">{m.roll.total}</span>}
+    </div>
+  )
+}
+
+const die = (r: CheckRoll) => (r.crit === 'success' ? `10↯${r.crit_roll}` : r.crit === 'failure' ? `1↓${r.crit_roll}` : `${r.d10}`)
+const checkText = (r: CheckRoll) => `${r.base} + [${die(r)}] = ${r.total}`
+
+/** An attack from the board: the roll against the defence, then what it did to each target. */
+function AttackEntry({ m, a, me }: { m: LogMessage; a: AttackResult; me: Me }) {
+  const [error, setError] = useState('')
+  const p = a.preview
+  const cls = ['log-entry', 'log-attack', a.hit ? 'attack-hit' : 'attack-miss', a.cancelled ? 'is-cancelled' : '', m.hidden ? 'log-hidden' : ''].join(' ')
+  const mode = p.autofire ? ' · autofire' : p.aimed ? ' · aimed (head)' : ''
+  return (
+    <div className={cls}>
+      <span className="log-time">{timeHM(m.ts)}</span>
+      <span className="log-user" style={{ color: m.user_color }}>{m.user_name}</span>
+      <span className="log-text">⌖ {p.handle} → {p.target.name} · {p.weapon}{mode}</span>
+      <span className="log-result">{a.hit ? 'HIT' : 'MISS'}</span>
+      <div className="attack-body">
+        <div>{p.metres} m · {checkText(a.attack)} vs {p.dv != null ? `DV ${p.dv}` : ''}{a.dodge ? `${p.dv != null ? ' / ' : ''}dodge ${checkText(a.dodge)}` : ''}</div>
+        {a.damage && (
+          <div>
+            damage {a.damage.expr} [{a.damage.rolls.join(' ')}]{a.damage.multiplier ? ` × ${a.damage.multiplier}` : ''} = {a.damage.total}
+            {a.damage.crit && <span className="attack-crit"> · CRITICAL INJURY (+5, roll on the table)</span>}
+          </div>
+        )}
+        {a.targets.filter((t) => t.hit || t.escaped || t.resist).map((t, i) => (
+          <div key={i} className="attack-target">
+            ▸ {t.name}:{' '}
+            {t.escaped && <>dodged out of it ({checkText(t.dodge!)})</>}
+            {t.resist && <>Resist Torture/Drugs {checkText(t.resist.roll)} vs DV{t.resist.dv}: {t.resist.passed ? 'resisted' : <b>{t.resist.fail}</b>}</>}
+            {t.hit && (t.hit.through > 0 || t.hit.crit
+              ? <>{t.hit.effective_sp ? `SP ${t.hit.effective_sp}${t.hit.effective_sp !== t.hit.sp ? ` (half of ${t.hit.sp})` : ''}, ` : ''}<b>−{t.hit.hp_loss} HP</b>{t.hit.doubled ? ' (head ×2)' : ''}{t.hit.ablate ? ` · ${t.hit.loc} armour −1` : ''}</>
+              : <>stopped by SP {t.hit.effective_sp}</>)}
+            {me.is_dm && t.hp_after !== undefined && <span className="muted"> ({t.hp_after} HP left)</span>}
+          </div>
+        ))}
+        {a.notes.filter((n) => n.startsWith('missed')).map((n) => <div key={n} className="muted">{n}</div>)}
+        {a.ammo_left !== undefined && <div className="muted">{a.ammo_left} left</div>}
+        {a.cancelled
+          ? <div className="attack-cancelled">✕ cancelled by {a.cancelled_by ?? 'the DM'}</div>
+          : me.is_dm && (
+            <button className="attack-undo" onClick={() => api.undoAttack(m.id).catch((e) => setError((e as Error).message))}
+              title="cancel this attack: HP, armour and ammo go back">⟲ undo</button>
+          )}
+        {error && <div className="log-error">{error}</div>}
+      </div>
     </div>
   )
 }

@@ -23,7 +23,7 @@ export function tabOf(path: string): Tab | null {
 }
 
 /** Everything the sheet tabs need to read and edit a sheet; shared by SheetPanel and the wizard. */
-export function useSheetCtx({ sheet, rules, users, isDm, ed, onChange, onRoll, flagged, setError }: {
+export function useSheetCtx({ sheet, rules, users, isDm, ed, onChange, onRoll, onAttack, flagged, setError }: {
   sheet: Sheet
   rules: Rules
   users: User[]
@@ -31,6 +31,7 @@ export function useSheetCtx({ sheet, rules, users, isDm, ed, onChange, onRoll, f
   ed: boolean
   onChange: (s: Sheet) => void
   onRoll?: (r: RollRequest) => void
+  onAttack?: (weaponIndex: number) => void
   flagged: Set<string>
   setError: (e: string) => void
 }) {
@@ -46,7 +47,7 @@ export function useSheetCtx({ sheet, rules, users, isDm, ed, onChange, onRoll, f
   const owner = users.find((u) => u.id === sheet.owner_id)
   const color = sheet.kind === 'npc' ? 'var(--magenta)' : owner?.color ?? 'var(--pink)'
   const playerName = sheet.kind === 'npc' ? 'NPC' : owner?.name ?? ''
-  const ctx: Ctx = { sheet, rules, ed, canEdit: !!sheet.can_edit, isDm, commit, pending, roll: onRoll, color, playerName, flagged }
+  const ctx: Ctx = { sheet, rules, ed, canEdit: !!sheet.can_edit, isDm, commit, pending, roll: onRoll, attack: onAttack, color, playerName, flagged }
   return ctx
 }
 
@@ -61,6 +62,7 @@ function fmt(v: unknown) {
 
 function describe(e: SheetEdit) {
   if (e.source === 'pdf') return 'imported PDF'
+  if (e.source === 'attack') return `⌖ ${e.changes.map((c) => `${c.path.replace(/^hp_current$/, 'HP').replace(/^weapons\.\d+\.ammo$/, 'ammo').replace(/^armor\.(\w+)\.sp_current$/, '$1 SP')} ${fmt(c.old)}→${fmt(c.new)}`).join(' · ')}`
   const first = e.changes[0]
   if (!first) return '—'
   const field = first.path.replace(/^stats\./, '').replace(/^hp_current$/, 'HP').replace(/^humanity\.current$/, 'HUM')
@@ -72,13 +74,15 @@ function describe(e: SheetEdit) {
  * The character sheet (SheetPanel in the design canvas): read-only by default, ✎ EDIT turns
  * on edit controls for this viewer only. Every change is one PATCH and one edit-log row.
  */
-export default function SheetPanel({ sheet, rules, users, isDm, onChange, onRoll, forceEdit, flagged }: {
+export default function SheetPanel({ sheet, rules, users, isDm, onChange, onRoll, onAttack, forceEdit, flagged }: {
   sheet: Sheet
   rules: Rules
   users: User[]
   isDm: boolean
   onChange: (s: Sheet) => void
   onRoll?: (r: RollRequest) => void
+  /** SHOOT / STRIKE / THROW: pick a target on the board for this weapon row */
+  onAttack?: (weaponIndex: number) => void
   /** always in edit mode (character creation) */
   forceEdit?: boolean
   flagged?: Set<string>
@@ -93,7 +97,7 @@ export default function SheetPanel({ sheet, rules, users, isDm, onChange, onRoll
   const reviewKey = (sheet.review ?? []).join('|')
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const flags = useMemo(() => flagged ?? (canEdit && sheet.review?.length ? new Set(sheet.review) : NO_FLAGS), [flagged, canEdit, reviewKey])
-  const ctx = useSheetCtx({ sheet, rules, users, isDm, ed, onChange, onRoll, flagged: flags, setError })
+  const ctx = useSheetCtx({ sheet, rules, users, isDm, ed, onChange, onRoll, onAttack, flagged: flags, setError })
   const { commit, pending, color, playerName } = ctx
 
   // the edit log (only for people who can edit this sheet)

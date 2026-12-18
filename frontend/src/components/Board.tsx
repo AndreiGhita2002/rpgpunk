@@ -3,7 +3,8 @@ import { api } from '../api'
 import { SegBar } from '../theme/primitives'
 // pdf.js is big; only load it once a PDF is actually on the board
 const PdfView = lazy(() => import('./PdfView'))
-import type { BoardElement, CharacterSummary, Me, Resource, Sheet, Stroke, User } from '../types'
+import type { AttackPreview, BoardElement, CharacterSummary, CombatRules, Me, Resource, Sheet, Stroke, User } from '../types'
+import { aimLabel, attackVerb, type Targeting } from '../combat'
 import GridMapView from '../map/GridMapView'
 import { CELL, METRES_PER_CELL, cellLabel } from '../map/grid'
 
@@ -61,6 +62,12 @@ interface Props {
   pendingPlace: Resource | null
   onPlaced: () => void
   onEditMap: (resourceId: string) => void
+  combatRules: CombatRules
+  /** picking a target for an attack (SHOOT / STRIKE / THROW on a sheet) */
+  targeting: Targeting | null
+  setTargeting: (t: Targeting | null) => void
+  /** everyone's attacks waiting to be confirmed: drawn as a line (and a blast area) */
+  attacks: AttackPreview[]
 }
 
 type Corner = 'nw' | 'ne' | 'sw' | 'se'
@@ -167,7 +174,16 @@ const INTERACTIVE = 'button, input, select, textarea, a, video, audio, iframe, .
  */
 export default function Board(props: Props) {
   const { me, users, characters, elements, strokes, tool, setTool, selectedId, setSelectedId, drawColor, drawWidth, characterVersion, setElements, onOpenSheet, emitPreview } = props
-  const { showGrid, snapTokens, pendingPlace, onPlaced, onEditMap, rulers, emitRuler } = props
+  const { showGrid, snapTokens, pendingPlace, onPlaced, onEditMap, rulers, emitRuler, combatRules, targeting, setTargeting, attacks } = props
+  // aiming: the square under the pointer, the attacking token (when the sheet has several), and why a click failed
+  const [aimCell, setAimCell] = useState<[number, number] | null>(null)
+  const [aimShooterId, setAimShooterId] = useState<string | null>(null)
+  const [aimError, setAimError] = useState('')
+  useEffect(() => {
+    setAimShooterId(null)
+    setAimError('')
+    if (!targeting) setAimCell(null)
+  }, [targeting])
   // while dragging: what's moving, where a map will land, which map cell a token will land in
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [mapGhost, setMapGhost] = useState<{ x: number; y: number; w: number; h: number; z: number } | null>(null)
@@ -207,13 +223,17 @@ export default function Board(props: Props) {
     if (tool !== 'ruler') setRuler(null)
   }, [tool])
   // share it whenever its cells change (a zero-length one isn't worth showing anyone)
-  useEffect(() => {
-    const shared = ruler && (ruler.a[0] !== ruler.b[0] || ruler.a[1] !== ruler.b[1]) ? { a: ruler.a, b: ruler.b } : null
+  const aimLine = useRef<SharedRuler | null>(null)
+  const shareRuler = useCallback((r: Ruler | SharedRuler | null) => {
+    const shared = r && (r.a[0] !== r.b[0] || r.a[1] !== r.b[1]) ? { a: r.a, b: r.b } : null
     const key = JSON.stringify(shared)
     if (key === sentRuler.current) return
     sentRuler.current = key
     emitRulerRef.current(shared)
-  }, [ruler])
+  }, [])
+  useEffect(() => {
+    if (!targeting) shareRuler(ruler)
+  }, [ruler, targeting, shareRuler])
   useEffect(() => () => {
     if (sentRuler.current !== 'null') emitRulerRef.current(null)
   }, [])
@@ -257,8 +277,8 @@ export default function Board(props: Props) {
   }, [zoomAt])
 
   // ---- keyboard: only while the board (or the dock, or nothing) has focus, never while typing
-  const keyState = useRef({ tool, selected, isDm })
-  keyState.current = { tool, selected, isDm }
+  const keyState = useRef({ tool, selected, isDm, targeting })
+  keyState.current = { tool, selected, isDm, targeting }
   useEffect(() => {
     const active = (t: EventTarget | null) => {
       if (isTyping(t)) return false
@@ -267,7 +287,11 @@ export default function Board(props: Props) {
     }
     const onDown = (e: KeyboardEvent) => {
       if (!active(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
-      const { tool, selected, isDm } = keyState.current
+      const { tool, selected, isDm, targeting } = keyState.current
+      if (e.key === 'Escape' && targeting) {
+        setTargetingRef.current(null)
+        return
+      }
       const toggle = (t: Tool) => setTool(tool === t ? null : t)
       const arrow = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[e.key]
       if (arrow && selected) {
@@ -526,6 +550,53 @@ export default function Board(props: Props) {
     } else if (el.rotation !== o.rotation) api.updateElement(el.id, { rotation: el.rotation })
   }
 
+  // ---- aiming an attack (everyone): the attacker's token, then a target token or square
+  const setTargetingRef = useRef(setTargeting)
+  setTargetingRef.current = setTargeting
+  const shooterTokens = targeting
+    ? elements.filter((el) => el.token && tokenSheetId(el) === targeting.characterId && (isDm || !el.hidden))
+    : []
+  const shooter = targeting
+    ? shooterTokens.find((el) => el.id === aimShooterId) ?? (shooterTokens.length === 1 ? shooterTokens[0] : null)
+    : null
+  const shooterCell = shooter ? cellOf([shooter.x + shooter.w / 2, shooter.y + shooter.h / 2]) : null
+  /** the topmost token under a world point */
+  const tokenAt = ([x, y]: [number, number]) => {
+    let best: BoardElement | null = null
+    for (const el of elements) {
+      if (!el.token || x < el.x || y < el.y || x > el.x + el.w || y > el.y + el.h) continue
+      if (!best || el.z > best.z) best = el
+    }
+    return best
+  }
+  const onAimMove = (e: React.PointerEvent) => {
+    const c = cellOf(toWorld(e))
+    if (!aimCell || c[0] !== aimCell[0] || c[1] !== aimCell[1]) setAimCell(c)
+    if (shooterCell) {
+      aimLine.current = { a: shooterCell, b: c }
+      shareRuler(aimLine.current)
+    }
+  }
+  const onAimDown = (e: React.PointerEvent) => {
+    if (!targeting || e.button !== 0 || spaceHeld) return
+    e.preventDefault()
+    e.stopPropagation()
+    const p = toWorld(e)
+    const hit = tokenAt(p)
+    setAimError('')
+    if (!shooter) {
+      if (hit && shooterTokens.some((t) => t.id === hit.id)) setAimShooterId(hit.id)
+      else setAimError(`click ${targeting.handle}'s token first`)
+      return
+    }
+    const target = hit && hit.id !== shooter.id ? { element_id: hit.id } : { cell: cellOf(p) }
+    api.aim({ character_id: targeting.characterId, weapon: targeting.weaponIndex, from_element: shooter.id, target, modifier: targeting.modifier })
+      .then(() => {
+        setTargeting(null)
+        shareRuler(null)
+      })
+      .catch((err) => setAimError((err as Error).message))
+  }
   // ---- drop from the dock's asset tray (or a sheet's ⇲ handle)
   const onDragOver = (e: React.DragEvent) => {
     if (isDm && (e.dataTransfer.types.includes(RESOURCE_MIME) || e.dataTransfer.types.includes(TOKEN_MIME))) e.preventDefault()
@@ -576,7 +647,12 @@ export default function Board(props: Props) {
     'board', `board-tool-${tool ?? 'none'}`,
     selectTools || (isDm && tool === 'delete') ? 'board-editing' : '',
     spaceHeld ? 'board-space' : '', panning ? 'board-panning' : '', showGrid ? 'board-grid-on' : '',
+    targeting ? 'board-aiming' : '',
   ].join(' ')
+  const blast = (c: [number, number], r = combatRules.blast_radius) => ({
+    left: (c[0] - r) * CELL, top: (c[1] - r) * CELL, width: (2 * r + 1) * CELL, height: (2 * r + 1) * CELL,
+  })
+  const aimInfo = targeting && shooterCell && aimCell ? aimLabel(combatRules, targeting.type, squaresBetween(shooterCell, aimCell)) : null
 
   return (
     <div
@@ -609,6 +685,11 @@ export default function Board(props: Props) {
             width: (2 * moveRange.n + 1) * CELL, height: (2 * moveRange.n + 1) * CELL,
           }} />
         )}
+        {/* blast areas: attacks waiting to be confirmed, and your own aim with an explosive */}
+        {attacks.filter((a) => a.area).map((a) => (
+          <div key={a.user_id} className="aoe-range" style={blast(a.target.cell)} />
+        ))}
+        {targeting?.type.explosive && shooter && aimCell && <div className="aoe-range is-aiming" style={blast(aimCell)} />}
         {cellGhost && <div className="cell-ghost" style={{ left: cellGhost.x, top: cellGhost.y, width: CELL, height: CELL }} />}
         {elements.map((el) => {
           const isSel = selected?.id === el.id
@@ -708,8 +789,38 @@ export default function Board(props: Props) {
               color={userColor(uid)} name={users.find((u) => u.id === uid)?.name || (users.find((u) => u.id === uid)?.is_dm ? 'DM' : '?')} />
           ))}
           {ruler && <RulerMark ruler={ruler} elements={elements} zoom={view.zoom} />}
+          {attacks.map((a) => (
+            <RulerMark key={`atk-${a.user_id}`} ruler={{ a: a.from_cell, b: a.target.cell, live: false }} elements={elements} zoom={view.zoom}
+              color={a.user_color} name={a.handle} extra={a.can_fire ? `${a.dv != null ? `DV ${a.dv} · ` : ''}${Math.round(a.chance * 100)}%` : a.reason} attack />
+          ))}
         </svg>
+
+        {/* aiming an attack: catches the pointer until a target is picked (Esc cancels) */}
+        {targeting && (
+          <svg className="board-aim" width={WORLD} height={WORLD} style={{ pointerEvents: spaceHeld ? 'none' : 'all' }}
+            onPointerDown={onAimDown} onPointerMove={onAimMove}>
+            {shooter && <rect className="aim-shooter" x={shooter.x} y={shooter.y} width={shooter.w} height={shooter.h} strokeWidth={2 / view.zoom} />}
+            {!shooter && shooterTokens.map((t) => (
+              <rect key={t.id} className="aim-pick" x={t.x} y={t.y} width={t.w} height={t.h} strokeWidth={2 / view.zoom} />
+            ))}
+            {shooterCell && aimCell && (
+              <RulerMark ruler={{ a: shooterCell, b: aimCell, live: true }} elements={elements} zoom={view.zoom}
+                extra={aimInfo?.text} bad={!aimInfo?.ok} attack />
+            )}
+          </svg>
+        )}
       </div>
+
+      {targeting && (
+        <div className="aim-banner" role="status" onPointerDown={(e) => e.stopPropagation()}>
+          <span>⌖ {attackVerb(targeting.type)} · {targeting.weapon}</span>
+          <span className="aim-hint">
+            {aimError || (!shooterTokens.length ? `${targeting.handle} has no token on the board`
+              : !shooter ? `click ${targeting.handle}'s token` : 'click a target (a token, or a square) · Esc cancels')}
+          </span>
+          <button onClick={() => setTargeting(null)}>cancel</button>
+        </div>
+      )}
 
       {selected && <SelectionToolbar el={selected} view={view} users={users} characters={characters} onOpenSheet={onOpenSheet} onEditMap={onEditMap} />}
 
@@ -726,13 +837,19 @@ export default function Board(props: Props) {
 }
 
 /** A measurement: both tiles outlined, a line between their centres, and the distance. */
-function RulerMark({ ruler, elements, zoom, color, name }: {
+function RulerMark({ ruler, elements, zoom, color, name, extra, bad, attack }: {
   ruler: Ruler
   elements: BoardElement[]
   zoom: number
   /** someone else's ruler: their colour and name */
   color?: string
   name?: string
+  /** after the distance, e.g. "DV 15" while aiming */
+  extra?: string
+  /** can't be done from here (out of range / reach) */
+  bad?: boolean
+  /** an attack's line rather than a measurement */
+  attack?: boolean
 }) {
   const { a, b } = ruler
   const [ax, ay] = cellCentre(a), [bx, by] = cellCentre(b)
@@ -741,13 +858,13 @@ function RulerMark({ ruler, elements, zoom, color, name }: {
   const ma = mapCellAt(elements, ax, ay), mb = mapCellAt(elements, bx, by)
   const tiles = ma && mb && ma.el.id === mb.el.id ? `${cellLabel(ma.c, ma.r)} → ${cellLabel(mb.c, mb.r)}` : ''
   const k = 1 / zoom // keep strokes and text the same size on screen
-  const label = `${name ? `${name}: ` : ''}${n} sq · ${n * METRES_PER_CELL} m`
+  const label = `${name ? `${name}: ` : ''}${n} sq · ${n * METRES_PER_CELL} m${extra ? ` · ${extra}` : ''}`
   // the label sits past the end tile, on the side away from the start
   const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1
   const lx = bx + (dx / len) * (CELL * 0.6 + 6 * k), ly = by + (dy / len) * (CELL * 0.6 + 6 * k)
   const anchor = Math.abs(dx) < 1 ? 'middle' : dx > 0 ? 'start' : 'end'
   return (
-    <g className={`ruler ${ruler.live ? 'is-live' : ''} ${name ? 'ruler-other' : 'ruler-mine'}`}
+    <g className={`ruler ${ruler.live ? 'is-live' : ''} ${name ? 'ruler-other' : 'ruler-mine'} ${attack ? 'ruler-attack' : ''} ${bad ? 'is-bad' : ''}`}
       style={color ? ({ '--ruler': color } as React.CSSProperties) : undefined} role="img" aria-label={`Distance: ${label}${tiles ? `, ${tiles}` : ''}`}>
       <title>{`${label}${tiles ? ` · ${tiles}` : ''} (a diagonal step counts as one square)`}</title>
       {[a, b].map(([c, r], i) => (
