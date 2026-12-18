@@ -241,7 +241,8 @@ html, body, #root { margin: 0; height: 100%; }
 .mm-actions .slant-btn { align-self: stretch; }
 
 /* --- NPCs (structure; look in theme/hud.css) */
-.npc-list { display: flex; flex-direction: column; gap: 8px; padding: 0 0 16px; }
+.npc-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 0 0 16px; }
+.npc-list > * { flex-shrink: 0; }
 .npc-list > .npc-card, .npc-list > .alert, .npc-list > .hint { margin: 0 12px; }
 .npc-list-tools { position: sticky; top: 0; z-index: 2; background: var(--panel); }
 .npc-card { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; scroll-margin: 48px; }

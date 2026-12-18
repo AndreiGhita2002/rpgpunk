@@ -684,7 +684,7 @@ button.thumb-new { align-items: center; justify-content: center; color: var(--gr
 .npc-retired-tag { color: var(--dim); letter-spacing: 1px; }
 .npc-init { color: var(--muted); font-size: 11px; letter-spacing: 1px; }
 .npc-init b { color: var(--cyan); font-size: 18px; font-family: var(--font-head); }
-.npc-edit-btn, .npc-drag { font-size: 14px; padding: 2px 8px; min-height: 30px; border-color: var(--line); color: var(--muted); }
+.npc-edit-btn, .npc-drag, .npc-delete-btn { font-size: 14px; padding: 2px 8px; min-height: 30px; border-color: var(--line); color: var(--muted); }
 .npc-edit-btn.on { border-color: var(--yellow); color: var(--yellow); }
 .npc-drag { cursor: grab; }
 .npc-vital-key { color: var(--muted); font-size: 11px; letter-spacing: 1px; }
@@ -724,3 +724,4 @@ button.npc-stat:hover, .npc-skill:hover { border-color: var(--cyan); }
 .token-hireling { border-style: dashed; border-width: 2px; }
 .wr-name { font-size: 13px; }
 .wr-ammo { color: var(--cyan); font-size: 12px; }
+.npc-delete-btn { border-color: color-mix(in srgb, var(--magenta) 60%, transparent); color: var(--magenta); }

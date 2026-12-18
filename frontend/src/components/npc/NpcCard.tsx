@@ -121,6 +121,18 @@ export default function NpcCard({ sheet, rules, users, isDm, focused, onChange, 
               e.dataTransfer.effectAllowed = 'copy'
             }}>⇲</button>
         )}
+        {ed && isDm && (
+          <button className="npc-delete-btn btn-danger" aria-label={`Delete ${sheet.handle}`} title="delete this NPC and its tokens"
+            onClick={async () => {
+              if (!confirm(`Delete ${sheet.handle || 'this NPC'} permanently? Its tokens go too. (Retiring keeps it.)`)) return
+              try {
+                await api.deleteCharacter(sheet.id)
+                onDeleted(sheet.id)
+              } catch (e) {
+                setError((e as Error).message)
+              }
+            }}>🗑</button>
+        )}
         {canEdit && (
           <button className={`npc-edit-btn ${ed ? 'on' : ''}`} aria-pressed={ed} aria-label={ed ? `Done editing ${sheet.handle}` : `Edit ${sheet.handle}`}
             onClick={() => setEditing((x) => !x)}>{ed ? '✓' : '✎'}</button>
@@ -146,7 +158,7 @@ export default function NpcCard({ sheet, rules, users, isDm, focused, onChange, 
 
       {error && <div className="alert alert-error">✕ {error}</div>}
 
-      {ed ? <NpcEditor sheet={sheet} rules={rules} users={users} isDm={isDm} ctx={ctx} commit={commit} onChange={onChange} onDeleted={onDeleted} setError={setError} />
+      {ed ? <NpcEditor sheet={sheet} rules={rules} users={users} isDm={isDm} ctx={ctx} commit={commit} onChange={onChange} setError={setError} />
         : (
           <>
             <WeaponList {...ctx} title={false} compact />
@@ -186,7 +198,7 @@ export default function NpcCard({ sheet, rules, users, isDm, focused, onChange, 
 }
 
 /** The card's edit mode: everything on it, plus (DM) who owns it, retiring it, and saving it as a template. */
-function NpcEditor({ sheet, rules, users, isDm, ctx, commit, onChange, onDeleted, setError }: {
+function NpcEditor({ sheet, rules, users, isDm, ctx, commit, onChange, setError }: {
   sheet: Sheet
   rules: Rules
   users: User[]
@@ -194,7 +206,6 @@ function NpcEditor({ sheet, rules, users, isDm, ctx, commit, onChange, onDeleted
   ctx: Ctx
   commit: (c: Change[]) => Promise<void>
   onChange: (s: Sheet) => void
-  onDeleted: (id: string) => void
   setError: (e: string) => void
 }) {
   const npc: NpcInfo = sheet.npc
@@ -306,8 +317,6 @@ function NpcEditor({ sheet, rules, users, isDm, ctx, commit, onChange, onDeleted
             const name = prompt('Save as a template named', npc.type || sheet.handle)
             if (name) act(async () => { await api.saveNpcTemplate(sheet.id, name); setSaved(name) })
           }}>⧉ save as template</button>
-          <button className="btn-danger" onClick={() => confirm(`Delete ${sheet.handle || 'this NPC'} permanently? (Retiring keeps it.)`)
-            && act(async () => { await api.deleteCharacter(sheet.id); onDeleted(sheet.id) })}>delete</button>
           {saved && <span className="hint" role="status">saved “{saved}” to the NPC Box</span>}
         </div>
       )}
