@@ -521,14 +521,14 @@ export default function Board(props: Props) {
     el.token.kind === 'pc' ? el.token.user_id === me.id : el.token.kind === 'sheet' && el.token.sheet_kind === 'pc' && el.token.owner_id === me.id
   )
   // ---- doors: click one on a grid map to open or close it (no tool in hand); the DM any door, a player one
-  // their character stands next to
+  // their character can reach this move (a cell beside it within MOVE squares, round walls)
   const toggleDoor = (el: BoardElement, key: string) => {
     api.door(el.id, key, !el.open_doors?.includes(key)).catch(() => undefined)
   }
-  const myCells = new Set(isDm ? [] : elements.filter(ownsToken).map((t) => {
-    const [c, r] = cellOf([t.x + t.w / 2, t.y + t.h / 2])
-    return `${c},${r}`
-  }))
+  const myCells = useMemo(() => (isDm ? new Set<string>() : new Set(elements.filter(ownsToken).flatMap((t) => [...terrain.reach(
+    cellOf([t.x + t.w / 2, t.y + t.h / 2]), t.token?.move ?? 0, sqrt2)]))),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [elements, terrain, sqrt2, isDm, me.id])
   const canWorkDoor = (el: BoardElement, key: string) =>
     isDm || [...doorCells(key, Math.round(el.x / CELL), Math.round(el.y / CELL))].some((k) => myCells.has(k))
 
@@ -883,7 +883,7 @@ export default function Board(props: Props) {
           )}
         </svg>
 
-        {/* doors on grid maps: opened and closed with no tool in hand (players: next to their token) */}
+        {/* doors on grid maps: opened and closed with no tool in hand (players: within their move) */}
         {!tool && !targeting && (isDm || myCells.size > 0) && (
           <svg className="board-doors" width={WORLD} height={WORLD}>
             {elements.filter(isGridMap).flatMap((el) => Object.entries(el.resource!.grid!.edges).filter(([key, kind]) => kind === 'door' && canWorkDoor(el, key)).map(([key]) => {

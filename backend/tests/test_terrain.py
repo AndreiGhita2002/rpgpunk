@@ -4,7 +4,7 @@ import pytest
 
 from rpgpunk.terrain import BLOCKED, CLEAR, COVER, Terrain, distance
 
-from test_combat import _setup, rig  # noqa: F401 (fixture)
+from test_combat import _setup, _sheet, rig  # noqa: F401 (fixture)
 from test_maps import grid
 
 
@@ -106,16 +106,27 @@ def test_door_cells():
     assert door_cells("h:2:5", 10, 0) == {(11, 4), (12, 4), (13, 4), (11, 5), (12, 5), (13, 5)}
 
 
-def test_players_open_doors_next_to_their_token(dm, player, make_player, store):
+def test_reach():
+    t = Terrain({("v", 2, 0): "wall", ("v", 2, 1): "wall", ("v", 2, 2): "wall"})
+    assert (1, 1) in t.reach((0, 1), 2) and (2, 1) not in t.reach((0, 1), 2)  # the wall is in the way
+    # round its bottom end: (1,2) -> (2,3) -> (2,2) -> (2,1)
+    assert (2, 1) in t.reach((0, 1), 4) and (2, 1) not in t.reach((0, 1), 3)
+    free = Terrain()
+    assert (2, 2) in free.reach((0, 0), 2)
+    assert (1, 1) in free.reach((0, 0), 2, sqrt2=True) and (2, 1) not in free.reach((0, 0), 2, sqrt2=True)
+
+
+def test_players_open_doors_within_their_move(dm, player, make_player, store):
     c, pc_tok, npc, tok = _setup(dm, player, store)  # Nyx at 0,0
-    mp = _map_on_board(dm, store, {"v:1:1": "door", "v:6:0": "door", "v:5:0": "wall"})
+    _sheet(player, c["id"], [{"path": "stats.MOVE", "value": 3}])
+    mp = _map_on_board(dm, store, {"v:5:1": "door", "v:3:1": "wall"})
     url = f"/api/board/elements/{mp['id']}/doors"
-    assert player.post(url, json={"key": "v:5:0"}).status_code == 400  # a wall
-    assert player.post(url, json={"key": "v:6:0"}).status_code == 403  # too far
-    # v:1:1 is between 0,1 and 1,1: Nyx at 0,0 is diagonally next to it
-    assert player.post(url, json={"key": "v:1:1"}).json["open_doors"] == ["v:1:1"]
-    assert player.post(url, json={"key": "v:1:1", "open": True}).json["open_doors"] == ["v:1:1"]
-    assert player.post(url, json={"key": "v:1:1"}).json["open_doors"] == []
-    rook = make_player("Rook", "#87d7ff")  # no token anywhere near
-    assert rook.post(url, json={"key": "v:1:1"}).status_code == 403
-    assert dm.post(url, json={"key": "v:6:0", "open": True}).json["open_doors"] == ["v:6:0"]
+    assert player.post(url, json={"key": "v:3:1"}).status_code == 400  # a wall
+    # v:5:1 is between 4,1 and 5,1: the nearest cell beside it (4,0) is 4 squares from Nyx
+    assert player.post(url, json={"key": "v:5:1"}).status_code == 403
+    _sheet(player, c["id"], [{"path": "stats.MOVE", "value": 4}])
+    assert player.post(url, json={"key": "v:5:1"}).json["open_doors"] == ["v:5:1"]
+    assert player.post(url, json={"key": "v:5:1"}).json["open_doors"] == []
+    rook = make_player("Rook", "#87d7ff")  # no token on the board
+    assert rook.post(url, json={"key": "v:5:1"}).status_code == 403
+    assert dm.post(url, json={"key": "v:5:1", "open": True}).json["open_doors"] == ["v:5:1"]

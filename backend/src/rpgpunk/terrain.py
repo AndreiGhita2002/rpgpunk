@@ -18,6 +18,7 @@ and a shot passing over one is behind cover. Cells off every map are open ground
 
 from __future__ import annotations
 
+import heapq
 import math
 
 CELL = 32
@@ -130,9 +131,31 @@ class Terrain:
         return worst
 
 
+    def reach(self, start: Cell, budget: float, sqrt2: bool = False) -> set[Cell]:
+        """The cells reachable from ``start`` within ``budget`` squares of movement, round what blocks it."""
+        start = tuple(start)
+        cost = {start: 0.0}
+        queue = [(0.0, start)]
+        while queue:
+            d, cell = heapq.heappop(queue)
+            if d > cost.get(cell, math.inf):
+                continue
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    if not dx and not dy:
+                        continue
+                    nxt = (cell[0] + dx, cell[1] + dy)
+                    nd = d + (math.sqrt(2) if dx and dy and sqrt2 else 1)
+                    if nd > budget + 1e-9 or nd >= cost.get(nxt, math.inf) or not self.can_step(cell, nxt):
+                        continue
+                    cost[nxt] = nd
+                    heapq.heappush(queue, (nd, nxt))
+        return set(cost)
+
+
 def door_cells(key: str, ox: int = 0, oy: int = 0) -> set[Cell]:
     """The six board cells next to a map's door edge ``key`` (three on each side, diagonals included),
-    for a map whose top-left cell is (ox, oy): a character standing in one can open or close it."""
+    for a map whose top-left cell is (ox, oy): a character who can move into one can open or close it."""
     o, c, r = key.split(":")
     c, r = int(c) + ox, int(r) + oy
     if o == "v":

@@ -78,7 +78,7 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   (all but open doors) and shots (walls and closed doors). Windows and fences let shots through; low cover and
   props other than stairs give a shot across them `cover_penalty` (default 4; cover right by the shooter doesn't
   count). Doors open and close with a click on the board, no tool in hand: the DM any door, a player one their
-  token stands next to (the six cells beside it, diagonals included; `POST /api/board/elements/<map>/doors`,
+  token can reach this move (one of the six cells beside it, diagonals included, within MOVE squares round walls; `POST /api/board/elements/<map>/doors`,
   stored as `open_doors` on the placed map). Walls also shelter tokens from a blast.
 - **Combat** (`combat.py` rules, `api/combat.py`): each weapon row resolves to a book weapon type by its name
   (`derived.weapon_types`; an explicit `type` on the row wins, for custom weapons later). Its sheet card gets

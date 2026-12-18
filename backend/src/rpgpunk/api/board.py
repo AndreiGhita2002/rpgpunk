@@ -24,7 +24,7 @@ from .. import characters, get_store
 from ..auth import dm_required, login_required
 from ..realtime import emit_all, emit_dm, emit_players
 from ..store import new_id
-from ..terrain import door_cells
+from ..terrain import Terrain, door_cells
 from . import body
 from .resources import resource_out
 
@@ -136,6 +136,14 @@ def token_character(store, token: dict) -> dict | None:
     return None if not c or c.get("draft") else c
 
 
+def move_of(c: dict | None, d: dict | None = None) -> int:
+    """Squares per move action (a square is 2 m); armour slows you down."""
+    if not c:
+        return 0
+    d = d or characters.derived(c)
+    return max(0, characters._int((c.get("stats") or {}).get("MOVE")) - d["armor_penalty"])
+
+
 def element_out(store, el: dict, for_dm: bool = True) -> dict:
     """An element as sent to a viewer. Players don't get NPC tokens' HP."""
     out = dict(el)
@@ -151,8 +159,7 @@ def element_out(store, el: dict, for_dm: bool = True) -> dict:
         move = None
         if c and (for_dm or c.get("kind") == "pc"):
             d = characters.derived(c)
-            # squares per move action (a square is 2 m); armour slows you down
-            move = max(0, characters._int((c.get("stats") or {}).get("MOVE")) - d["armor_penalty"])
+            move = move_of(c, d)
             if d["hp_max"] > 0:
                 hp = {
                     "current": characters._int(c.get("hp_current")),
@@ -543,8 +550,9 @@ def move(element_id: str):
 @bp.post("/board/elements/<element_id>/doors")
 @login_required
 def door(element_id: str):
-    """Body ``{key, open}``: open or close one door of a grid map. The DM can work any door; a player
-    one next to their character's token (the six cells beside it, diagonals included)."""
+    """Body ``{key, open}``: open or close one door of a grid map. The DM can work any door; a player one
+    their character's token can reach this move: one of the six cells beside it (diagonals included) is
+    within MOVE squares, going round walls (see terrain.py)."""
     store = get_store()
     el = store.board_elements.get(element_id)
     if not el or not visible(g.user, el):
@@ -557,8 +565,11 @@ def door(element_id: str):
     if not g.user.get("is_dm"):
         near = door_cells(key, round(el["x"] / CELL), round(el["y"] / CELL))
         mine = [t for t in store.board_elements.all() if t.get("token") and visible(g.user, t) and owns_token(g.user, t)]
-        if not any((int((t["x"] + t["w"] / 2) // CELL), int((t["y"] + t["h"] / 2) // CELL)) in near for t in mine):
-            abort(403, "your character has to be next to the door")
+        terrain = Terrain.from_board(store)
+        sqrt2 = board_settings(store)["diagonal_sqrt2"]
+        if not any(near & terrain.reach((int((t["x"] + t["w"] / 2) // CELL), int((t["y"] + t["h"] / 2) // CELL)),
+                                        move_of(token_character(store, t["token"])), sqrt2) for t in mine):
+            abort(403, "that door is out of your character's move")
     opened = set(el.get("open_doors") or [])
     if bool(data.get("open", key not in opened)):
         opened.add(key)
