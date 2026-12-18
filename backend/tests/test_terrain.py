@@ -98,3 +98,24 @@ def test_eraser_splits_strokes(dm, player, make_player, store):
     assert store.strokes.get(s["id"]) is None
     assert dm.post(f"/api/board/strokes/{out[0]['id']}/pieces", json={"pieces": []}).json == []
     assert len(store.strokes.all()) == 1
+
+
+def test_door_cells():
+    from rpgpunk.terrain import door_cells
+    assert door_cells("v:6:3") == {(5, 2), (5, 3), (5, 4), (6, 2), (6, 3), (6, 4)}
+    assert door_cells("h:2:5", 10, 0) == {(11, 4), (12, 4), (13, 4), (11, 5), (12, 5), (13, 5)}
+
+
+def test_players_open_doors_next_to_their_token(dm, player, make_player, store):
+    c, pc_tok, npc, tok = _setup(dm, player, store)  # Nyx at 0,0
+    mp = _map_on_board(dm, store, {"v:1:1": "door", "v:6:0": "door", "v:5:0": "wall"})
+    url = f"/api/board/elements/{mp['id']}/doors"
+    assert player.post(url, json={"key": "v:5:0"}).status_code == 400  # a wall
+    assert player.post(url, json={"key": "v:6:0"}).status_code == 403  # too far
+    # v:1:1 is between 0,1 and 1,1: Nyx at 0,0 is diagonally next to it
+    assert player.post(url, json={"key": "v:1:1"}).json["open_doors"] == ["v:1:1"]
+    assert player.post(url, json={"key": "v:1:1", "open": True}).json["open_doors"] == ["v:1:1"]
+    assert player.post(url, json={"key": "v:1:1"}).json["open_doors"] == []
+    rook = make_player("Rook", "#87d7ff")  # no token anywhere near
+    assert rook.post(url, json={"key": "v:1:1"}).status_code == 403
+    assert dm.post(url, json={"key": "v:6:0", "open": True}).json["open_doors"] == ["v:6:0"]

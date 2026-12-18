@@ -147,3 +147,15 @@ export function cellsOutline(cells: Set<string>): string {
   }
   return parts.join('')
 }
+
+/** The six board cells beside a map's door edge (three each side, diagonals included), the map's top-left cell at (ox, oy). */
+export function doorCells(key: string, ox = 0, oy = 0): Set<string> {
+  const [o, cs, rs] = key.split(':')
+  const c = +cs + ox, r = +rs + oy
+  const out = new Set<string>()
+  for (const d of [-1, 0, 1]) {
+    if (o === 'v') { out.add(`${c - 1},${r + d}`); out.add(`${c},${r + d}`) }
+    else { out.add(`${c + d},${r - 1}`); out.add(`${c + d},${r}`) }
+  }
+  return out
+}

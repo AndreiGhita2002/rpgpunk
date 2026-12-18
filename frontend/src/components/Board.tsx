@@ -7,7 +7,7 @@ import type { AttackPreview, BoardElement, CharacterSummary, CombatRules, Me, Re
 import { aimLabel, attackVerb, type Targeting } from '../combat'
 import GridMapView from '../map/GridMapView'
 import { CELL, METRES_PER_CELL, cellLabel, edgeLine } from '../map/grid'
-import { Terrain, cellsOutline, distance, fmtSquares } from '../map/terrain'
+import { Terrain, cellsOutline, distance, doorCells, fmtSquares } from '../map/terrain'
 import { along, cutByCircle } from '../map/erase'
 
 export type Tool = 'draw' | 'erase' | 'ruler' | 'grab' | 'resize' | 'rotate' | 'delete'
@@ -473,14 +473,6 @@ export default function Board(props: Props) {
       .finally(() => setRubbed(null))
   }
 
-  // ---- doors (DM): click one on a grid map to open or close it (no tool in hand)
-  const toggleDoor = (el: BoardElement, key: string) => {
-    const open = new Set(el.open_doors ?? [])
-    if (open.has(key)) open.delete(key)
-    else open.add(key)
-    api.updateElement(el.id, { open_doors: [...open] })
-  }
-
   // ---- ruler (everyone): drag from one tile to another; a click without a drag clears it
   const onRulerDown = (e: React.PointerEvent) => {
     if (tool !== 'ruler' || e.button !== 0 || spaceHeld) return
@@ -528,6 +520,18 @@ export default function Board(props: Props) {
   const ownsToken = (el: BoardElement) => !isDm && !!el.token && (
     el.token.kind === 'pc' ? el.token.user_id === me.id : el.token.kind === 'sheet' && el.token.sheet_kind === 'pc' && el.token.owner_id === me.id
   )
+  // ---- doors: click one on a grid map to open or close it (no tool in hand); the DM any door, a player one
+  // their character stands next to
+  const toggleDoor = (el: BoardElement, key: string) => {
+    api.door(el.id, key, !el.open_doors?.includes(key)).catch(() => undefined)
+  }
+  const myCells = new Set(isDm ? [] : elements.filter(ownsToken).map((t) => {
+    const [c, r] = cellOf([t.x + t.w / 2, t.y + t.h / 2])
+    return `${c},${r}`
+  }))
+  const canWorkDoor = (el: BoardElement, key: string) =>
+    isDm || [...doorCells(key, Math.round(el.x / CELL), Math.round(el.y / CELL))].some((k) => myCells.has(k))
+
   /** pc / sheet tokens: the sheet they show, the player it belongs to, and its colour */
   const tokenSheetId = (el: BoardElement) => el.token?.kind === 'sheet' ? el.token.character_id
     : el.token?.kind === 'pc' ? users.find((u) => u.id === el.token!.user_id)?.character_id ?? undefined : undefined
@@ -546,6 +550,11 @@ export default function Board(props: Props) {
     if (tool === 'delete') {
       e.stopPropagation()
       api.deleteElement(el.id)
+      return
+    }
+    // no tool in hand: tokens move, and maps move by their header
+    if (!tool) {
+      if (el.token || (e.target as Element).closest('.gridmap-head, .map-head')) startDrag(e, el, 'move')
       return
     }
     if (!selectTools) return
@@ -806,7 +815,8 @@ export default function Board(props: Props) {
             >
               {grid && (
                 // no room above a map at the top of the board: the tab goes just inside it
-                <div className={`gridmap-head ${el.y < 22 ? 'is-inside' : ''}`}>
+                <div className={`gridmap-head ${el.y < 22 ? 'is-inside' : ''} ${isDm ? 'is-grabbable' : ''}`}
+                  title={isDm ? 'drag to move the map' : undefined}>
                   <span>╔═ MAP :: {el.resource!.name.toUpperCase()} · {el.resource!.grid!.cols}×{el.resource!.grid!.rows}</span>
                   {isDm && <span className="map-z">z{el.z}</span>}
                   {isDm && (
@@ -873,10 +883,10 @@ export default function Board(props: Props) {
           )}
         </svg>
 
-        {/* doors on grid maps: the DM opens and closes them with no tool in hand */}
-        {isDm && !tool && !targeting && (
+        {/* doors on grid maps: opened and closed with no tool in hand (players: next to their token) */}
+        {!tool && !targeting && (isDm || myCells.size > 0) && (
           <svg className="board-doors" width={WORLD} height={WORLD}>
-            {elements.filter(isGridMap).flatMap((el) => Object.entries(el.resource!.grid!.edges).filter(([, kind]) => kind === 'door').map(([key]) => {
+            {elements.filter(isGridMap).flatMap((el) => Object.entries(el.resource!.grid!.edges).filter(([key, kind]) => kind === 'door' && canWorkDoor(el, key)).map(([key]) => {
               const [x1, y1, x2, y2] = edgeLine(key)
               const open = !!el.open_doors?.includes(key)
               return (

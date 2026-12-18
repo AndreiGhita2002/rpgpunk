@@ -98,6 +98,8 @@ export const api = {
   createTokenPreset: (fields: Omit<TokenPreset, 'id'>) => post<TokenPreset>('/api/board/token-presets', fields),
   editTokenPreset: (id: string, fields: Partial<Omit<TokenPreset, 'id'>>) => patch<TokenPreset>(`/api/board/token-presets/${id}`, fields),
   deleteTokenPreset: (id: string) => del(`/api/board/token-presets/${id}`),
+  /** open / close a grid map's door (the DM any; a player one next to their token) */
+  door: (mapElementId: string, key: string, open: boolean) => post<BoardElement>(`/api/board/elements/${mapElementId}/doors`, { key, open }),
   updateElement: (id: string, fields: Partial<Pick<BoardElement, 'x' | 'y' | 'w' | 'h' | 'rotation' | 'page' | 'hidden' | 'open_doors'>> & { z?: number | 'top' | 'bottom' | 'up' | 'down' }) =>
     patch<BoardElement>(`/api/board/elements/${id}`, fields),
   deleteElement: (id: string) => del(`/api/board/elements/${id}`),

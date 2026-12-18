@@ -128,3 +128,13 @@ class Terrain:
             if (c, r) != tuple(b) and self.props.get((c, r)) in SOLID_PROPS:
                 worst = max(worst, COVER)
         return worst
+
+
+def door_cells(key: str, ox: int = 0, oy: int = 0) -> set[Cell]:
+    """The six board cells next to a map's door edge ``key`` (three on each side, diagonals included),
+    for a map whose top-left cell is (ox, oy): a character standing in one can open or close it."""
+    o, c, r = key.split(":")
+    c, r = int(c) + ox, int(r) + oy
+    if o == "v":
+        return {(cc, r + d) for cc in (c - 1, c) for d in (-1, 0, 1)}
+    return {(c + d, rr) for rr in (r - 1, r) for d in (-1, 0, 1)}

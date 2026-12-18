@@ -69,15 +69,17 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   magenta at 0 HP), which follows the sheet live; every player gets one automatically when their character is done
   (or the DM assigns one), once — `pc_token_placed` on the user stops a deleted token coming back. The DM's
   dock has a PCS tab (every player's token, whether it's on the board, plus PC sheet cards); a player has one
-  token, so placing theirs again moves it. Players can drag their own token (PATCH `x`/`y` only), nothing else.
+  token, so placing theirs again moves it. Players can drag their own token (PATCH `x`/`y` only), nothing else. With no tool in hand the DM drags any
+  token, and a map by its header.
   While a token with a sheet is dragged, a light-blue area shows its range: MOVE (less the armour penalty, sent as
   `token.move`) squares from where the drag started, going round walls, closed doors and furniture on grid maps
   (`map/terrain.ts`); a diagonal step costs one square, or √2 with the DM's `diagonal_sqrt2`. A guide, never a limit.
 - **Walls and cover** (`terrain.py`, mirrored in `map/terrain.ts`): grid map edges on the board stop movement
   (all but open doors) and shots (walls and closed doors). Windows and fences let shots through; low cover and
   props other than stairs give a shot across them `cover_penalty` (default 4; cover right by the shooter doesn't
-  count). The DM opens and closes doors by clicking them on the board with no tool in hand (`open_doors` on the
-  placed map). Walls also shelter tokens from a blast.
+  count). Doors open and close with a click on the board, no tool in hand: the DM any door, a player one their
+  token stands next to (the six cells beside it, diagonals included; `POST /api/board/elements/<map>/doors`,
+  stored as `open_doors` on the placed map). Walls also shelter tokens from a blast.
 - **Combat** (`combat.py` rules, `api/combat.py`): each weapon row resolves to a book weapon type by its name
   (`derived.weapon_types`; an explicit `type` on the row wins, for custom weapons later). Its sheet card gets
   ⌖ SHOOT / STRIKE / THROW: pick the attacker's token (if the sheet has several), then a target token or square,

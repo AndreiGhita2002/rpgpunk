@@ -24,6 +24,7 @@ from .. import characters, get_store
 from ..auth import dm_required, login_required
 from ..realtime import emit_all, emit_dm, emit_players
 from ..store import new_id
+from ..terrain import door_cells
 from . import body
 from .resources import resource_out
 
@@ -536,6 +537,35 @@ def move(element_id: str):
     emit_element(store, el, was_hidden=bool(before.get("hidden")))
     for t in riders:
         emit_element(store, t)
+    return jsonify(element_out(store, el, bool(g.user.get("is_dm"))))
+
+
+@bp.post("/board/elements/<element_id>/doors")
+@login_required
+def door(element_id: str):
+    """Body ``{key, open}``: open or close one door of a grid map. The DM can work any door; a player
+    one next to their character's token (the six cells beside it, diagonals included)."""
+    store = get_store()
+    el = store.board_elements.get(element_id)
+    if not el or not visible(g.user, el):
+        abort(404, "no such map")
+    grid = grid_of(store, el)
+    data = body()
+    key = data.get("key")
+    if grid is None or not isinstance(key, str) or (grid.get("edges") or {}).get(key) != "door":
+        abort(400, "no such door")
+    if not g.user.get("is_dm"):
+        near = door_cells(key, round(el["x"] / CELL), round(el["y"] / CELL))
+        mine = [t for t in store.board_elements.all() if t.get("token") and visible(g.user, t) and owns_token(g.user, t)]
+        if not any((int((t["x"] + t["w"] / 2) // CELL), int((t["y"] + t["h"] / 2) // CELL)) in near for t in mine):
+            abort(403, "your character has to be next to the door")
+    opened = set(el.get("open_doors") or [])
+    if bool(data.get("open", key not in opened)):
+        opened.add(key)
+    else:
+        opened.discard(key)
+    el = store.board_elements.update(element_id, {"open_doors": sorted(opened)})
+    emit_element(store, el)
     return jsonify(element_out(store, el, bool(g.user.get("is_dm"))))
 
 
