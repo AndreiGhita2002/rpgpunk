@@ -57,7 +57,7 @@ export default function SettingsDialog({ me, users, characters, settings, setSet
                 <input type="range" min={0} max={1} step={0.05} value={sfx}
                   onChange={(e) => { setSfx(Number(e.target.value)); setSfxVolume(Number(e.target.value)) }}
                   onPointerUp={() => playSounds([{ at: 0, sample: 'pistol-1' }])} />
-                <span>sound effects {Math.round(sfx * 100)}%<span className="hint"> · gunshots and blasts in this browser (0 = off)</span></span>
+                <span>sound effects {Math.round(sfx * 100)}%<span className="hint"> · gunshots and blasts in this browser (0 = off){settings.weapon_sounds ? '' : ' · the DM has weapon sounds off'}</span></span>
               </label>
             </section>
 
@@ -89,6 +89,10 @@ export default function SettingsDialog({ me, users, characters, settings, setSet
                     <option value="everyone">everyone</option>
                   </select>
                   <span>health bars<span className="hint"> · on tokens, besides you: only the token's own player (their PC, their hireling), or every player</span></span>
+                </label>
+                <label className="settings-option">
+                  <input type="checkbox" checked={settings.weapon_sounds} onChange={(e) => save({ weapon_sounds: e.target.checked })} />
+                  <span>weapon sounds<span className="hint"> · gunshots and blasts for everyone at the table, you included (off: shots are still drawn, silently)</span></span>
                 </label>
               </section>
             )}

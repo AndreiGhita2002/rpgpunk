@@ -26,7 +26,7 @@ the DM: a JSON body makes it a POST (`remote npcs '{"template_id": "book:bodygua
 a multipart upload, and `-n` prints the request without sending it. Or `make pull` to mirror db.json +
 uploads into `data-remote/` and `make remote-backend` to run it on :5051 (the DM token works there too).
 **SETTINGS** in the top bar (everyone) is one page: CLIENT OPTIONS (your handle and colour, and this browser's board grid)
-and, for the DM, DM OPTIONS: the table's rules (`PATCH /api/board/settings`: `snap_tokens`, `diagonal_sqrt2`, `cover_penalty`, `hp_bars`) and the crew.
+and, for the DM, DM OPTIONS: the table's rules (`PATCH /api/board/settings`: `snap_tokens`, `diagonal_sqrt2`, `cover_penalty`, `hp_bars`, `weapon_sounds`) and the crew.
 There the DM can also add players and reissue tokens, rename anyone (click
 their handle), and hand a player a sheet from the SHEET column, or **+ new ⇪** for one without a finished
 sheet: a blank sheet straight into the PDF / JSON import, which becomes theirs once the import succeeds.
@@ -100,7 +100,7 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   past the target (an explosive lands a square or two off); blasts; and floating numbers over each target (HP lost,
   the rolled damage for a token with no sheet, ARMOUR, MISS, DODGED, RESISTED). Sounds are trimmed recordings in
   `frontend/public/sounds/` (credits in its CREDITS.md) pitched per weapon type, plus synthesised noise for bows,
-  flame, rockets and swings; the volume is a per-browser CLIENT OPTIONS slider (`rpgpunk.sfxVolume`).
+  flame, rockets and swings; the volume is a per-browser CLIENT OPTIONS slider (`rpgpunk.sfxVolume`), and the DM's `weapon_sounds` setting mutes them for the whole table.
   Any sheet can become a token (`token: {kind: "sheet", character_id}`) from the ⇲ button on the sheet:
   same square, magenta for NPCs (double border; a hireling's dashed, in its owner's colour), several per
   sheet allowed. Who gets a token's HP (its health bar) is the DM's `hp_bars` setting: "owners" (default: the DM and

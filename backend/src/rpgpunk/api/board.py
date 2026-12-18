@@ -39,7 +39,7 @@ TOKEN_KINDS = ("pc", "enemy", "sheet")
 TOKEN_SIZE = 32.0  # one board grid cell
 CELL = 32
 SETTINGS_ID = "board"
-DEFAULT_SETTINGS = {"snap_tokens": True, "diagonal_sqrt2": False, "cover_penalty": 4, "hp_bars": "owners"}
+DEFAULT_SETTINGS = {"snap_tokens": True, "diagonal_sqrt2": False, "cover_penalty": 4, "hp_bars": "owners", "weapon_sounds": True}
 HP_BARS = ("everyone", "owners")  # who sees tokens' health bars, besides the DM
 MAX_COVER_PENALTY = 10
 PRESETS_ID = "token_presets"
@@ -339,10 +339,11 @@ def edit_settings():
     """Body: any of ``snap_tokens`` (tokens dropped on a map snap to its cells), ``diagonal_sqrt2``
     (a diagonal step costs √2 squares when moving and measuring range, not 1) and ``cover_penalty``
     (0-10: taken off a shot through cover) and ``hp_bars`` ("everyone" or "owners": who sees tokens'
-    health bars besides the DM). They apply to everyone; clients reload the board when hp_bars changes."""
+    health bars besides the DM) and ``weapon_sounds`` (attacks make sound on everyone's board, the DM's too;
+    off: silent, the shots are still drawn). They apply to everyone; clients reload the board when hp_bars changes."""
     store = get_store()
     data = body()
-    fields = {k: bool(data[k]) for k in ("snap_tokens", "diagonal_sqrt2") if k in data}
+    fields = {k: bool(data[k]) for k in ("snap_tokens", "diagonal_sqrt2", "weapon_sounds") if k in data}
     if "cover_penalty" in data:
         v = data["cover_penalty"]
         if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= MAX_COVER_PENALTY:

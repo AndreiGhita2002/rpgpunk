@@ -50,7 +50,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   const [importOpen, setImportOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [sheetId, setSheetId] = useState<string | null>(me.character_id)
-  const [settings, setSettings] = useState<BoardSettings>({ snap_tokens: true, diagonal_sqrt2: false, cover_penalty: 4, hp_bars: 'owners' })
+  const [settings, setSettings] = useState<BoardSettings>({ snap_tokens: true, diagonal_sqrt2: false, cover_penalty: 4, hp_bars: 'owners', weapon_sounds: true })
   const hpBarsRef = useRef<BoardSettings['hp_bars'] | null>(null)
   const [tokenPresets, setTokenPresets] = useState<TokenPreset[]>([])
   // everyone else's rulers, live over the socket
@@ -295,6 +295,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
             setTargeting={setTargeting}
             attacks={Object.values(attacks)}
             shots={shots}
+            shotSounds={settings.weapon_sounds}
             onShotDone={onShotDone}
           />
           {Object.values(attacks).length > 0 && (

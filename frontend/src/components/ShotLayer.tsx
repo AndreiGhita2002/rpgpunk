@@ -19,18 +19,20 @@ const clamp01 = (u: number) => Math.max(0, Math.min(1, u))
  * Never catches the pointer. Each shot is planned once (positions as they were when it was fired),
  * plays its sounds, animates, then calls ``onDone``.
  */
-function ShotLayer({ shots, elements, users, zoom, world, onDone }: {
+function ShotLayer({ shots, elements, users, zoom, world, sound, onDone }: {
   shots: Shot[]
   elements: BoardElement[]
   users: User[]
   zoom: number
   world: number
+  /** the DM's weapon_sounds rule: off draws the shots silently */
+  sound: boolean
   onDone: (id: string) => void
 }) {
   const plans = useRef(new Map<string, { plan: ShotPlan; start: number }>())
   const [now, setNow] = useState(() => performance.now())
-  const latest = useRef({ elements, users, onDone })
-  latest.current = { elements, users, onDone }
+  const latest = useRef({ elements, users, sound, onDone })
+  latest.current = { elements, users, sound, onDone }
 
   // plan new shots (once each: planning plays the sounds)
   useLayoutEffect(() => {
@@ -59,7 +61,7 @@ function ShotLayer({ shots, elements, users, zoom, world, onDone }: {
         },
       })
       plans.current.set(s.id, { plan, start: performance.now() })
-      playSounds(plan.sounds)
+      if (latest.current.sound) playSounds(plan.sounds)
     }
     setNow(performance.now())
   }, [shots])

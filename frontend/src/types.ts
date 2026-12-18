@@ -315,6 +315,8 @@ export interface BoardSettings {
   cover_penalty: number
   /** who sees tokens' health bars besides the DM: every player, or only the token's own player */
   hp_bars: 'everyone' | 'owners'
+  /** attacks make sound on everyone's board (the DM's too); off: the shots are still drawn */
+  weapon_sounds: boolean
 }
 
 export interface Stroke {

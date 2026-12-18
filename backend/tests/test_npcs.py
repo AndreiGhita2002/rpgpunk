@@ -167,3 +167,11 @@ def test_hp_bars_setting(app, dm, player, make_player, store):
     _sheet(dm, c["id"], [{"path": "hp_current", "value": 5}])
     els = [m["args"][0] for m in watcher.get_received() if m["name"] == "board:element"]
     assert els and all(e["token"]["hp"] is None for e in els)
+
+
+def test_weapon_sounds_setting(dm, player):
+    assert dm.get("/api/board").json["settings"]["weapon_sounds"] is True
+    assert player.patch("/api/board/settings", json={"weapon_sounds": False}).status_code == 403
+    assert dm.patch("/api/board/settings", json={"weapon_sounds": False}).json["weapon_sounds"] is False
+    assert player.get("/api/board").json["settings"]["weapon_sounds"] is False
+    assert dm.patch("/api/board/settings", json={"cover_penalty": 2}).json["weapon_sounds"] is False

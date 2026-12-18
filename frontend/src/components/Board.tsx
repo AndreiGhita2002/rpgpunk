@@ -77,6 +77,8 @@ interface Props {
   attacks: AttackPreview[]
   /** confirmed attacks being played out: projectiles, blasts, damage numbers */
   shots: Shot[]
+  /** the DM's rule: attacks make sound */
+  shotSounds: boolean
   onShotDone: (id: string) => void
 }
 
@@ -187,7 +189,7 @@ const INTERACTIVE = 'button, input, select, textarea, a, video, audio, iframe, .
 export default function Board(props: Props) {
   const { me, users, characters, elements, strokes, tool, setTool, selectedId, setSelectedId, drawColor, drawWidth, characterVersion, setElements, onOpenSheet, emitPreview } = props
   const { showGrid, snapTokens, pendingPlace, onPlaced, onEditMap, rulers, emitRuler, combatRules, targeting, setTargeting, attacks } = props
-  const { diagonalSqrt2: sqrt2, coverPenalty, shots, onShotDone } = props
+  const { diagonalSqrt2: sqrt2, coverPenalty, shots, shotSounds, onShotDone } = props
   // walls, doors and cover on the visible grid maps (movement range, aiming)
   const terrain = useMemo(() => Terrain.fromBoard(elements), [elements])
   // aiming: the square under the pointer, the attacking token (when the sheet has several), and why a click failed
@@ -930,7 +932,7 @@ export default function Board(props: Props) {
         </svg>
 
         {/* confirmed attacks flying (never catches the pointer) */}
-        <ShotLayer shots={shots} elements={elements} users={users} zoom={view.zoom} world={WORLD} onDone={onShotDone} />
+        <ShotLayer shots={shots} elements={elements} users={users} zoom={view.zoom} world={WORLD} sound={shotSounds} onDone={onShotDone} />
 
         {/* aiming an attack: catches the pointer until a target is picked (Esc cancels) */}
         {targeting && (
