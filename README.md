@@ -22,8 +22,8 @@ Other CLI commands: `uv run rpgpunk users`, `uv run rpgpunk reissue <name-or-id>
 `RPGPUNK_DM_TOKEN` in a git-ignored `.remote.env`, then `uv run rpgpunk remote dm/db/characters` (any GET under
 `/api`; `dm/db[/<collection>[/<id>]]` is the raw store, minus token hashes), or `make pull` to mirror db.json +
 uploads into `data-remote/` and `make remote-backend` to run it on :5051 (the DM token works there too).
-**SETTINGS** in the top bar (everyone) has CLIENT OPTIONS (this browser's own: the board grid) and, for the DM, DM OPTIONS:
-the table's rules (`PATCH /api/board/settings`: `snap_tokens`, `diagonal_sqrt2`, `cover_penalty`) and the crew.
+**SETTINGS** in the top bar (everyone) is one page: CLIENT OPTIONS (your handle and colour, and this browser's board grid)
+and, for the DM, DM OPTIONS: the table's rules (`PATCH /api/board/settings`: `snap_tokens`, `diagonal_sqrt2`, `cover_penalty`) and the crew.
 There the DM can also add players and reissue tokens, rename anyone (click
 their handle), and hand a player a sheet from the SHEET column, or **+ new ⇪** for one without a finished
 sheet: a blank sheet straight into the PDF / JSON import, which becomes theirs once the import succeeds.
@@ -142,6 +142,6 @@ Everything has a class to hook into:
 | map maker | `.screen-mapmaker` → `.mm-topbar`, `.mm-leave-bar`, `.mm-tools` (`.mm-mode.on`, `.mm-palette`, `.mm-pick.on`, `.mm-undo`), `.mm-main` (`.mm-canvas.mm-mode-{tile,image,edge,draw,text,erase}` > `.mm-text-edit`, `.mm-sel-box`, `.mm-hover-text`; `.mm-text-selected`, `.mm-text-actions`, `.mm-statusbar`), `.mm-settings` (`.mm-open`, `.mm-dim`, `.mm-anchor-grid`, `.mm-layer.on`, `.mm-save`, `.mm-place`, `.mm-clear`) |
 | grid maps | `svg.gridmap` (`.gridmap-ground`, `.gridmap-grid`, `.gridmap-text`, `.gridmap-image-placeholder`), on the board `.board-element-gridmap.is-dragging` + `.gridmap-head(.is-inside) > .gridmap-edit`, `.map-ghost`, `.cell-ghost`, `svg.move-range > .move-range-fill, .move-range-edge`, `.gridmap-door-open`; `.board-grid-on`; top bar `.mapmaker-btn`, `.settings-btn` |
 | combat | sheet `.attack-btn.attack-{ranged,melee,thrown}`; board `.board-aiming`, `svg.board-aim` (`.aim-shooter`, `.aim-pick`), `.ruler-attack(.is-bad)`, `.aoe-range(.is-aiming)`, `.aim-banner > .aim-hint`; `.attack-popups > .attack-popup(.is-mine.cannot-fire)` (`--shooter`; `.ap-head`, `.ap-grid > .ap-k`, `.ap-chance > .ap-pct`, `.ap-notes`, `.ap-options label.on`, `.ap-actions > .ap-cancel, .ap-confirm`, `.ap-waiting`); log `.log-attack.attack-{hit,miss}.is-cancelled > .attack-body` (`.attack-target`, `.attack-crit`, `.attack-undo`, `.attack-cancelled`) |
-| dialogs | `.settings-dialog > .settings-body` (`.settings-tabs > .settings-tab.on`, `.settings-section.settings-{client,dm,crew}`, `.settings-heading`, `.settings-option`, `.settings-number`), crew `.crew-body` (`.crew-row`, `.crew-handle > .crew-name-input`, `.crew-sheet-cell > .crew-sheet, .crew-new-sheet`, `.crew-token`), `.profile-dialog` |
+| dialogs | `.settings-dialog > .settings-body` (`.settings-section.settings-{client,dm,crew}`, `.settings-heading`, `.settings-me > .settings-me-handle`, `.settings-option`, `.settings-number`), crew `.crew-body` (`.crew-row`, `.crew-handle > .crew-name-input`, `.crew-sheet-cell > .crew-sheet, .crew-new-sheet`, `.crew-token`), `.profile-dialog` |
 
 Every sheet input also carries `data-path="stats.REF"` etc.

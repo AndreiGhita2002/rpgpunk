@@ -563,8 +563,6 @@ button.thumb-new { align-items: center; justify-content: center; color: var(--gr
 .eraser-cursor { fill: rgb(255 255 255 / 0.08); stroke: var(--text); stroke-dasharray: 3 2; }
 .door-hit { stroke: transparent; }
 .door-hit:hover { stroke: rgb(0 240 255 / 0.35); }
-.settings-tab { font-family: var(--font-head); letter-spacing: 1px; border-color: var(--line); color: var(--muted); }
-.settings-tab.on { border-color: var(--yellow); color: var(--yellow); }
 .settings-heading { margin: 4px 0 0; font-family: var(--font-head); font-size: 13px; letter-spacing: 2px; color: var(--yellow); }
 .settings-section + .settings-section { border-top: 1px dashed var(--line); padding-top: 12px; }
 /* combat: an explosive's 5 x 5 blast area, red like the move range is blue */

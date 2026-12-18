@@ -298,7 +298,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
       )}
       {adminOpen && (
         <SettingsDialog me={me} users={users} characters={characters} settings={settings} setSettings={setSettings}
-          showGrid={showGrid} setShowGrid={setShowGrid} onClose={() => setAdminOpen(false)} />
+          showGrid={showGrid} setShowGrid={setShowGrid} onMeChange={onMeChange} onClose={() => setAdminOpen(false)} />
       )}
       {profileOpen && (
         <div className="modal-backdrop" onClick={() => setProfileOpen(false)}>

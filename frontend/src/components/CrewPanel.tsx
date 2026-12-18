@@ -16,7 +16,7 @@ function lastSeen(u: User, me: Me) {
 }
 
 /** A handle you can edit in place: saves on Enter or leaving the field, Escape puts it back. */
-function NameField({ u, onSave }: { u: User; onSave: (name: string) => Promise<unknown> }) {
+export function NameField({ u, onSave }: { u: Pick<User, 'name' | 'color'>; onSave: (name: string) => Promise<unknown> }) {
   const [draft, setDraft] = useState(u.name)
   useEffect(() => setDraft(u.name), [u.name])
   const save = () => {
@@ -36,7 +36,7 @@ function NameField({ u, onSave }: { u: User; onSave: (name: string) => Promise<u
 }
 
 /** A player's colour: preset swatches or a hex code (saved on Enter or leaving the field). */
-function ColorField({ u, onSave }: { u: User; onSave: (color: string) => Promise<unknown> }) {
+export function ColorField({ u, onSave }: { u: Pick<User, 'name' | 'color'>; onSave: (color: string) => Promise<unknown> }) {
   const hex = u.color.slice(1).toUpperCase()
   const [draft, setDraft] = useState(hex)
   useEffect(() => setDraft(hex), [hex])
