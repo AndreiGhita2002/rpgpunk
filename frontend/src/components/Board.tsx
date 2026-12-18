@@ -516,9 +516,9 @@ export default function Board(props: Props) {
       setMoveRange({ c, r, n: move })
     }
   }
-  // Players: only their own character's token, and only moving it.
+  // Players: only their own character's token (or an NPC they were given), and only moving it.
   const ownsToken = (el: BoardElement) => !isDm && !!el.token && (
-    el.token.kind === 'pc' ? el.token.user_id === me.id : el.token.kind === 'sheet' && el.token.sheet_kind === 'pc' && el.token.owner_id === me.id
+    el.token.kind === 'pc' ? el.token.user_id === me.id : el.token.kind === 'sheet' && !!el.token.owner_id && el.token.owner_id === me.id
   )
   // ---- doors: click one on a grid map to open or close it (no tool in hand); the DM any door, a player one
   // their character can reach this move (a cell beside it within MOVE squares, round walls)
@@ -535,10 +535,10 @@ export default function Board(props: Props) {
   /** pc / sheet tokens: the sheet they show, the player it belongs to, and its colour */
   const tokenSheetId = (el: BoardElement) => el.token?.kind === 'sheet' ? el.token.character_id
     : el.token?.kind === 'pc' ? users.find((u) => u.id === el.token!.user_id)?.character_id ?? undefined : undefined
-  const tokenPlayerId = (el: BoardElement) => el.token?.kind === 'pc' ? el.token.user_id
-    : el.token?.sheet_kind === 'pc' ? el.token.owner_id ?? undefined : undefined
+  // an NPC someone was given (a hireling) wears its owner's colour
+  const tokenPlayerId = (el: BoardElement) => el.token?.kind === 'pc' ? el.token.user_id : el.token?.owner_id ?? undefined
   const tokenColorOf = (el: BoardElement) => el.token?.kind === 'enemy' ? el.token.color ?? 'var(--magenta)'
-    : el.token?.kind === 'sheet' && el.token.sheet_kind !== 'pc'
+    : el.token?.kind === 'sheet' && el.token.sheet_kind !== 'pc' && !el.token.owner_id
     ? 'var(--magenta)' : userColor(tokenPlayerId(el))
   const onElementDown = (e: React.PointerEvent, el: BoardElement) => {
     if (e.button !== 0 || spaceHeld) return
@@ -1093,7 +1093,7 @@ function ElementContent({ el, isDm, tokenColor, tokenName, where, version, onPag
       const state = !hp ? '' : hp.current <= 0 ? 'hp-down' : hp.current < hp.seriously_wounded ? 'hp-hurt' : 'hp-ok'
       const hpText = hp ? ` · HP ${hp.current}/${hp.max}${state === 'hp-down' ? ' (mortally wounded)' : state === 'hp-hurt' ? ' (seriously wounded)' : ''}` : ''
       return (
-        <div className={`token token-pc ${state}`} style={{ borderColor: tokenColor, color: tokenColor, fontSize: Math.min(el.w, el.h) * 0.42 }}
+        <div className={`token token-pc ${t.sheet_kind === 'npc' ? `token-npc ${t.owner_id ? 'token-hireling' : ''}` : ''} ${state}`} style={{ borderColor: tokenColor, color: tokenColor, fontSize: Math.min(el.w, el.h) * 0.42 }}
           title={`${label || 'token'}${hpText} · ${where}`}>
           <div className="token-face">
             {t.portrait ? <img src={t.portrait} alt="" draggable={false} /> : (t.handle || tokenName || '?').charAt(0).toUpperCase()}

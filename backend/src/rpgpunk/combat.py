@@ -95,7 +95,7 @@ WEAPON_TYPES: dict[str, dict] = {
                 effect={"area": "Smoke fills the 10 x 10 m area for a minute: -4 to tasks obscured by it"},
                 patterns=[r"smoke"]),
     "incendiary_grenade": _t("Incendiary grenade", "thrown", "athletics", "6d6", row="grenade_launcher", explosive=True,
-                             effect={"ignite": True}, patterns=[r"incendiary.*grenade|grenade.*incendiary"]),
+                             effect={"ignite": 2}, patterns=[r"incendiary.*grenade|grenade.*incendiary"]),
     # heavy weapons before "grenade" (a grenade launcher is not a grenade)
     "grenade_launcher": _t("Grenade Launcher", "ranged", "heavy_weapons", "6d6", mag=2, row="grenade_launcher",
                            explosive=True, patterns=[r"grenade\s*launcher", r"\bcowboy\b"]),
@@ -121,15 +121,19 @@ WEAPON_TYPES: dict[str, dict] = {
     "shotgun": _t("Shotgun (slug)", "ranged", "shoulder_arms", "5d6", mag=4, row="shotgun",
                   patterns=[r"shotgun"]),
     "bow": _t("Bow / Crossbow", "ranged", "archery", "4d6", row="bow", patterns=[r"\bbows?\b|crossbow"]),
+    # exotic Shotgun fired with Heavy Weapons (p.348): incendiary shells only, no aimed shots; anyone it
+    # damages burns for 4 a turn. (Shotgun shells' spread isn't modelled: one target.)
+    "flamethrower": _t("Flamethrower (exotic Shotgun)", "ranged", "heavy_weapons", "3d6", mag=4, row="shotgun",
+                       effect={"ignite": 4, "no_aim": True}, patterns=[r"flame\s*thrower"]),
     # melee (p.175)
     "very_heavy_melee": _t("Very Heavy Melee Weapon", "melee", "melee_weapon", "4d6", rof=1,
-                           patterns=[r"very\s*heavy\s*melee", r"chainsaw|sledge|naginata|helicopter"]),
+                           patterns=[r"very\s*heavy\s*melee", r"chainsaw|sledge|naginata|helicopter|cyber\s*snake"]),
     "heavy_melee": _t("Heavy Melee Weapon", "melee", "melee_weapon", "3d6", rof=2,
-                      patterns=[r"heavy\s*melee", r"lead\s*pipe|sword|katana|spiked\s*bat|fire\s*axe|\baxe\b"]),
+                      patterns=[r"heavy\s*melee", r"lead\s*pipe|sword|katana|spiked\s*bat|fire\s*axe|\baxe\b|wolvers?"]),
     "medium_melee": _t("Medium Melee Weapon", "melee", "melee_weapon", "2d6", rof=2,
-                       patterns=[r"medium\s*melee", r"baseball\s*bat|\bbat\b|crowbar|machete|club|baton"]),
+                       patterns=[r"medium\s*melee", r"baseball\s*bat|\bbat\b|crowbar|machete|club|baton|rippers?|big\s*knucks"]),
     "light_melee": _t("Light Melee Weapon", "melee", "melee_weapon", "1d6", rof=2,
-                      patterns=[r"light\s*melee", r"knife|tomahawk|bottle|dagger|blade|shiv|melee"]),
+                      patterns=[r"light\s*melee", r"knife|tomahawk|bottle|dagger|blade|shiv|scratchers|melee"]),
 }
 _COMPILED = [(key, [re.compile(p) for p in t["patterns"]]) for key, t in WEAPON_TYPES.items()]
 

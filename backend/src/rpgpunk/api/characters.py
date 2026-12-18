@@ -37,7 +37,8 @@ def listed_for(user: dict, c: dict) -> bool:
 
 
 def can_edit(user: dict, character: dict) -> bool:
-    return bool(user.get("is_dm")) or (character.get("kind") == "pc" and character.get("owner_id") == user["id"])
+    """The DM, or whoever owns it: a player's character, or an NPC the DM gave them (a hireling)."""
+    return bool(user.get("is_dm")) or (bool(character.get("owner_id")) and character.get("owner_id") == user["id"])
 
 
 def _load(character_id: str, *, edit: bool = False) -> dict:
@@ -53,7 +54,9 @@ def _load(character_id: str, *, edit: bool = False) -> dict:
 
 
 def summary(c: dict) -> dict:
+    npc = c.get("npc") if c.get("kind") == "npc" else None
     return {
+        "npc": {k: npc.get(k) for k in ("type", "threat", "active", "initiative")} if isinstance(npc, dict) else None,
         "id": c["id"],
         "handle": c.get("handle", ""),
         "role": c.get("role", ""),
@@ -81,15 +84,17 @@ def _sync_resource_name(store, c: dict) -> None:
         store.resources.update(c["resource_id"], {"name": c.get("handle") or "(unnamed)"})
 
 
-def create_character(store, *, kind: str, owner_id: str | None, created_by: str, draft: bool = False) -> dict:
-    sheet = model.blank_sheet(kind=kind, owner_id=owner_id)
+def create_character(store, *, kind: str, owner_id: str | None, created_by: str, draft: bool = False,
+                     sheet: dict | None = None) -> dict:
+    """A new character (``sheet``: a ready document, e.g. an NPC from a template) and its tray resource."""
+    sheet = sheet or model.blank_sheet(kind=kind, owner_id=owner_id)
     sheet["draft"] = draft
     c = store.characters.insert(sheet)
     # Every sheet is also a game resource so the DM can drag it onto the board.
     res = store.resources.insert(
         {
             "type": "sheet",
-            "name": "(unnamed)",
+            "name": c.get("handle") or "(unnamed)",
             "character_id": c["id"],
             "created_by": created_by,
             "created_at": time.time(),

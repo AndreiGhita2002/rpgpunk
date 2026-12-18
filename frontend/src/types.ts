@@ -189,6 +189,50 @@ export interface CharacterSummary {
   image: string | null
   /** a player's character still in creation (only its owner and the DM see it) */
   draft?: boolean
+  /** NPCs: what its card shows at a glance */
+  npc?: Pick<NpcInfo, 'type' | 'threat' | 'active' | 'initiative'> | null
+}
+
+/** The book's threat levels (Mook < Lieutenant < Mini-Boss < Boss). */
+export type Threat = 'mook' | 'lieutenant' | 'miniboss' | 'boss'
+
+/** An NPC sheet's ``npc`` block (backend npcs.py). */
+export interface NpcInfo {
+  /** what it is ("Bodyguard"), shown under its name */
+  type: string
+  threat: Threat
+  template_id: string | null
+  /** false once the DM retires it: off the NPC list, nothing deleted */
+  active: boolean
+  initiative: number | null
+  /** its HP as the stat block gives it; null = the PC formula */
+  hp_max: number | null
+  /** the skills on its card, in order; everything else is "Other" */
+  skills: string[]
+  other: number
+}
+
+/** A template in the NPC Box: from the book, or saved by the DM. */
+export interface NpcTemplate {
+  id: string
+  name: string
+  source: 'book' | 'dm'
+  page: number | null
+  threat: Threat
+  type: string
+  hp: number
+  sp: { head: number; body: number }
+  armor: string
+  weapons: string[]
+  image: string | null
+  last_used: number | null
+  uses: number
+  created_at: number | null
+}
+
+export interface NpcBox {
+  threats: { key: Threat; name: string }[]
+  templates: NpcTemplate[]
 }
 
 import type { GridMap } from './map/grid'

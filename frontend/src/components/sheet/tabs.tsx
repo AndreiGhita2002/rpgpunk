@@ -260,19 +260,19 @@ export function CyberTab(c: Ctx) {
 
 interface Weapon { name: string; dmg: string; ammo: string; mag: string; rof: string; skill: string; notes: string }
 
-export function GearTab(c: Ctx) {
+/** The weapon cards: ATK / DMG rolls, ammo, SHOOT / STRIKE / THROW; in edit mode, their fields. */
+export function WeaponList(c: Ctx & { title?: string | false; compact?: boolean; hideEmpty?: boolean }) {
   const { sheet, rules, ed, commit, pending, roll } = c
   const weapons: Weapon[] = sheet.weapons ?? []
   const weaponSkills = rules.skills.filter((s) => s.category === 'Fighting' || s.category === 'Ranged Weapon')
-  const gear: { name: string; qty: string; notes: string }[] = sheet.gear ?? []
-
   return (
-    <>
       <div>
-        <SectionRule title="WEAPONS" />
+        {c.title !== false && <SectionRule title={c.title ?? 'WEAPONS'} />}
         <div className="card-list">
           {weapons.map((w, i) => {
             const base = `weapons.${i}`
+            // hideEmpty (NPC editor): only the first empty row, to fill in
+            if (ed && c.hideEmpty && !w.name && weapons.findIndex((x) => !x.name) !== i) return null
             if (ed) {
               return (
                 <div key={i} className={`weapon-card editing${flag(c, `${base}.name`)}`}>
@@ -303,6 +303,29 @@ export function GearTab(c: Ctx) {
             const meta = [w.dmg, w.rof && `ROF ${w.rof}`, mag && `mag ${mag}`].filter(Boolean).join(' · ')
             const typeKey = sheet.derived.weapon_types?.[i] ?? null
             const wtype = typeKey ? rules.combat.weapon_types[typeKey] : undefined
+            if (c.compact) {
+              // one line (NPC cards): attacks spend the ammo, so no −1 here
+              return (
+                <div key={i} className="weapon-row-compact">
+                  <span className="wr-name" title={[w.name, meta, w.notes].filter(Boolean).join(' · ')}>{w.name}</span>
+                  {mag > 0 && <span className="wr-ammo" title="rounds left">{ammo}/{mag}</span>}
+                  {mag > 0 && c.canEdit && ammo < mag && (
+                    <button className="ammo-btn reload-btn" title={`reload: back to ${mag}`} aria-label={`Reload ${w.name}`}
+                      onClick={() => pending.bump(`${base}.ammo`, num(w.ammo), mag, 0, mag)}>⟳</button>
+                  )}
+                  <button className="atk-btn" disabled={!roll || atk === undefined} aria-label={`${w.name} attack roll`}
+                    title={atk === undefined ? 'set the weapon skill in edit mode' : `1d10 + ${atk}`}
+                    onClick={() => roll?.({ skill: w.skill })}>{atk !== undefined ? `+${atk}` : 'ATK'}</button>
+                  <button className="dmg-btn" disabled={!roll || !DICE_RE.test(w.dmg ?? '')} aria-label={`${w.name} damage roll`}
+                    onClick={() => roll?.({ dice: { expr: w.dmg.trim(), label: `${w.name} DMG` } })}>{w.dmg || 'DMG'}</button>
+                  {c.attack && c.canEdit && (
+                    <button className={`attack-btn attack-${wtype?.kind ?? 'unknown'}`} disabled={!wtype}
+                      title={wtype ? `${wtype.name}: pick a target on the board` : `don't know what kind of weapon "${w.name}" is (rename it to its book type, e.g. Heavy Pistol)`}
+                      onClick={() => c.attack!(i)}>⌖ {wtype ? attackVerb(wtype) : 'SHOOT'}</button>
+                  )}
+                </div>
+              )
+            }
             return (
               <div key={i} className="weapon-card">
                 <div className="weapon-top"><span>{w.name}</span><span className="muted small">{meta}</span></div>
@@ -337,7 +360,16 @@ export function GearTab(c: Ctx) {
           {ed && <button className="add-btn" onClick={() => addRow(commit, 'weapons', weapons, { name: '', dmg: '', ammo: '', mag: '', rof: '', skill: '', notes: '' })}>+ WEAPON</button>}
         </div>
       </div>
+  )
+}
 
+export function GearTab(c: Ctx) {
+  const { sheet, rules, ed, commit, pending } = c
+  const gear: { name: string; qty: string; notes: string }[] = sheet.gear ?? []
+
+  return (
+    <>
+      <WeaponList {...c} />
       <div>
         <SectionRule title="ARMOR" />
         <div className="armor-list">

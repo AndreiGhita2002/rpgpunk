@@ -22,7 +22,7 @@ from flask import Blueprint, abort, g, jsonify, request
 
 from .. import characters, get_store
 from ..auth import dm_required, login_required
-from ..realtime import emit_all, emit_dm, emit_players
+from ..realtime import emit_all, emit_dm, emit_players, emit_user
 from ..store import new_id
 from ..terrain import Terrain, door_cells
 from . import body
@@ -144,8 +144,8 @@ def move_of(c: dict | None, d: dict | None = None) -> int:
     return max(0, characters._int((c.get("stats") or {}).get("MOVE")) - d["armor_penalty"])
 
 
-def element_out(store, el: dict, for_dm: bool = True) -> dict:
-    """An element as sent to a viewer. Players don't get NPC tokens' HP."""
+def element_out(store, el: dict, for_dm: bool = True, viewer_id: str | None = None) -> dict:
+    """An element as sent to a viewer. Players don't get NPC tokens' HP, except the NPC's owner."""
     out = dict(el)
     out.setdefault("hidden", False)
     r = store.resources.get(el["resource_id"]) if el.get("resource_id") else None
@@ -157,7 +157,7 @@ def element_out(store, el: dict, for_dm: bool = True) -> dict:
         image = (c or {}).get("image")
         hp = None
         move = None
-        if c and (for_dm or c.get("kind") == "pc"):
+        if c and (for_dm or c.get("kind") == "pc" or (viewer_id and c.get("owner_id") == viewer_id)):
             d = characters.derived(c)
             move = move_of(c, d)
             if d["hp_max"] > 0:
@@ -185,7 +185,7 @@ def owns_token(user: dict, el: dict) -> bool:
         return t.get("user_id") == user.get("id")
     if t.get("kind") == "sheet":
         c = get_store().characters.get(t.get("character_id") or "")
-        return bool(c) and c.get("kind") == "pc" and c.get("owner_id") == user.get("id")
+        return bool(c) and bool(c.get("owner_id")) and c.get("owner_id") == user.get("id")
     return False
 
 
@@ -272,6 +272,10 @@ def emit_element(store, el: dict, was_hidden: bool | None = None) -> None:
     else:
         emit_dm("board:element", out)
         emit_players("board:element", players_out)
+        # an NPC's owner also sees its health bar: their copy follows the players' one (same socket, in order)
+        owner = (out.get("token") or {}).get("owner_id")
+        if owner and (out.get("token") or {}).get("sheet_kind") == "npc":
+            emit_user(owner, "board:element", element_out(store, el, for_dm=False, viewer_id=owner))
 
 
 def _restack(store, element_id: str, step: int) -> list[dict]:
@@ -306,7 +310,7 @@ def get_board():
     strokes = sorted(store.strokes.all(), key=lambda s: s.get("ts", 0))
     extra = {"token_presets": token_presets(store)} if g.user.get("is_dm") else {}
     return jsonify(
-        elements=[element_out(store, e, bool(g.user.get("is_dm"))) for e in els],
+        elements=[element_out(store, e, bool(g.user.get("is_dm")), g.user["id"]) for e in els],
         strokes=strokes,
         settings=board_settings(store),
         **extra,
@@ -544,7 +548,7 @@ def move(element_id: str):
     emit_element(store, el, was_hidden=bool(before.get("hidden")))
     for t in riders:
         emit_element(store, t)
-    return jsonify(element_out(store, el, bool(g.user.get("is_dm"))))
+    return jsonify(element_out(store, el, bool(g.user.get("is_dm")), g.user["id"]))
 
 
 @bp.post("/board/elements/<element_id>/doors")
@@ -577,7 +581,7 @@ def door(element_id: str):
         opened.discard(key)
     el = store.board_elements.update(element_id, {"open_doors": sorted(opened)})
     emit_element(store, el)
-    return jsonify(element_out(store, el, bool(g.user.get("is_dm"))))
+    return jsonify(element_out(store, el, bool(g.user.get("is_dm")), g.user["id"]))
 
 
 @bp.delete("/board/elements/<element_id>")

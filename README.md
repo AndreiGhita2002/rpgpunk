@@ -92,7 +92,8 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   half armour. Grenades and launchers hit everyone in the blast; flashbang / teargas / poison / sleep make each
   target roll Resist Torture/Drugs. Not modelled: shotgun shells, suppressive fire, where a miss lands.
   Any sheet can become a token (`token: {kind: "sheet", character_id}`) from the ⇲ button on the sheet:
-  same square, magenta for NPCs, several per sheet allowed; players don't get NPC tokens' HP. A sheet
+  same square, magenta for NPCs (double border; a hireling's dashed, in its owner's colour), several per
+  sheet allowed; players don't get NPC tokens' HP, except the NPC's owner. A sheet
   that is a player's current character makes their PC token instead.
   Selecting a PC token gives the DM a sheet picker: it sets the player's `character_id` (as SETTINGS
   does), and the old sheet stays. A sheet is one player's character at a time: giving it to someone else
@@ -104,6 +105,19 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   `POST /api/board/strokes/<id>/pieces` replaces a stroke with what's left), M ruler (everyone; drag tile to tile for squares and metres, a diagonal step is one square or √2; everyone
   sees it live in your colour, relayed over the socket as ``board:ruler`` and never stored), G grab, R resize (Shift keeps the shape), T rotate, X delete tool / delete selection, ] [ forward/back
   (Shift: to front/back), H hide, Esc deselect then drop the tool.
+- **NPCs** (`npcs.py` rules and book data, `api/npcs.py`, `components/npc/`): an NPC is a character with
+  `kind: "npc"` and an `npc` block (type, threat `mook|lieutenant|miniboss|boss`, `template_id`, `active`,
+  `initiative`, `hp_max` from its stat block, the `skills` its card shows, and `other`: the base for every
+  skill it doesn't list), so tokens, health bars, attacks and undo work as for PCs. The sheet drawer's
+  NPC LIST chip shows them as small cards (HP, armour, initiative, one-line weapons with ATK / DMG / ⌖;
+  STATS & SKILLS fold away; every stat and skill rolls, Other rolls 1d10 + `other`); ✎ edits a card (its
+  owner too); the DM also sets the owner (`PATCH /api/npcs/<id>/owner`: a player's hireling, which they
+  can see, edit, move and attack with), retires it (`npc.active`, off the list, not deleted) and saves it
+  as a template. `+ NEW NPC` (or + NPC in the NPCS tray tab) opens the NPC Box (`GET /api/npc-templates`):
+  the core book's ten Mooks and Grunts (pp.412-416, skill bases stored as STAT + level) and the DM's saved
+  templates (`npc_templates`), sorted by threat, last used (`npc_book_usage` in settings for the book's)
+  or name; clicking one is `POST /api/npcs {template_id}` ("Boosterganger 2" for the second). Tray tabs:
+  NPCS drags tracked NPCs' tokens; TOKENS holds the plain skull / preset tokens for everyone not worth tracking.
 - **Grid maps / map maker** (DM only; `api/maps.py`, `screens/MapMaker.tsx`, `map/`): MAP MAKER in the DM top bar opens a
   full-screen editor (a saved map opens from its OPEN picker, ✎ EDIT on the map's tab on the board, or a double-click on
   the map or its MAPS thumbnail); a map is a `gridmap` resource (`map: true`, in the MAPS tab) whose `grid` holds `cols`×`rows`

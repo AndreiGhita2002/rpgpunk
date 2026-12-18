@@ -105,7 +105,8 @@ class Collection:
 
 
 class Store:
-    COLLECTIONS = ("users", "characters", "sheet_edits", "resources", "board_elements", "strokes", "log", "settings")
+    COLLECTIONS = ("users", "characters", "sheet_edits", "resources", "board_elements", "strokes", "log", "settings",
+                   "npc_templates")
 
     def __init__(self, path: str | None):
         """``path=None`` gives an in-memory store (used by tests)."""
@@ -138,3 +139,4 @@ class Store:
     strokes: Collection
     log: Collection
     settings: Collection
+    npc_templates: Collection  # NPC templates the DM saved (the book's live in npcs.py)

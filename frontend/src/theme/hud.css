@@ -186,8 +186,7 @@ h1, h2, h3, h4 { font-family: var(--font-head); font-weight: 700; letter-spacing
 .sheet-chip { --chip: var(--pink); font-size: 13px; padding: 4px 10px; min-height: 28px; border: 1px solid var(--chip); color: var(--chip); }
 .sheet-chip.on { background: var(--chip); color: var(--bg); }
 .sheet-chip-new { --chip: var(--magenta); border-style: dashed; margin-left: auto; }
-.npc-select { font-size: 13px; padding: 4px 6px; border: 1px solid var(--magenta); color: var(--magenta); background: none; }
-.npc-select.on { background: var(--magenta); color: var(--bg); }
+.npc-list-chip { --chip: var(--magenta); margin-left: auto; }
 .sheet-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 6px 16px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .sheet-tools input[type=number] { width: 56px; padding: 2px 6px; }
 .sheet-tools button, .sheet-import { font-size: 12px; padding: 3px 8px; min-height: 0; cursor: pointer; }
@@ -667,3 +666,61 @@ button.thumb-new { align-items: center; justify-content: center; color: var(--gr
 .mm-save { background: var(--yellow); }
 .mm-place { color: var(--cyan); border: 1px solid var(--cyan); padding: 10px; font-family: var(--font-head); font-weight: 700; letter-spacing: 2px; }
 .mm-clear { color: var(--magenta); border: 1px dashed color-mix(in srgb, var(--magenta) 55%, transparent); font-size: 12px; }
+
+/* --- NPCs: the NPC list's cards (components/npc), the NPC Box, NPC tokens */
+.npc-new { border-color: var(--yellow); color: var(--yellow); }
+.npc-card { --npc: var(--magenta); border: 1px solid color-mix(in srgb, var(--npc) 45%, transparent); border-left: 3px solid var(--npc); background: var(--cell); }
+.npc-card.is-focused { box-shadow: 0 0 0 1px var(--yellow); }
+.npc-card.is-editing { border-color: color-mix(in srgb, var(--yellow) 55%, transparent); border-left-color: var(--yellow); }
+.npc-card.is-retired { opacity: 0.55; }
+.npc-face { border: 2px solid; background: var(--bg); font-family: var(--font-head); font-weight: 700; font-size: 20px; }
+.npc-name { font-family: var(--font-head); font-weight: 700; font-size: 16px; letter-spacing: 0.5px; }
+.npc-sub { color: var(--muted); font-size: 12px; }
+.npc-threat { font-size: 11px; letter-spacing: 1px; padding: 0 5px; border: 1px solid; }
+.threat-mook { color: var(--muted); }
+.threat-lieutenant { color: var(--cyan); }
+.threat-miniboss { color: var(--yellow); }
+.threat-boss { color: var(--magenta); }
+.npc-retired-tag { color: var(--dim); letter-spacing: 1px; }
+.npc-init { color: var(--muted); font-size: 11px; letter-spacing: 1px; }
+.npc-init b { color: var(--cyan); font-size: 18px; font-family: var(--font-head); }
+.npc-edit-btn, .npc-drag { font-size: 14px; padding: 2px 8px; min-height: 30px; border-color: var(--line); color: var(--muted); }
+.npc-edit-btn.on { border-color: var(--yellow); color: var(--yellow); }
+.npc-drag { cursor: grab; }
+.npc-vital-key { color: var(--muted); font-size: 11px; letter-spacing: 1px; }
+.npc-vital-num b, .npc-sp b { color: var(--text); }
+.npc-sp { color: var(--muted); font-size: 12px; }
+.npc-wound { font-size: 11px; letter-spacing: 1px; }
+.npc-wound.hp-hurt { color: var(--yellow); }
+.npc-wound.hp-down { color: var(--magenta); }
+.npc-hp.hp-down .npc-vital-num b { color: var(--magenta); }
+.npc-more summary { color: var(--magenta); font-size: 12px; letter-spacing: 1px; cursor: pointer; }
+.npc-stat { border: 1px solid var(--line); background: var(--bg); font-size: 11px; color: var(--muted); }
+.npc-stat b { color: var(--cyan); font-size: 15px; font-family: var(--font-head); }
+button.npc-stat:hover, .npc-skill:hover { border-color: var(--cyan); }
+.npc-skill { font-size: 12px; padding: 3px 7px; min-height: 0; border: 1px solid var(--line); color: var(--text); }
+.npc-skill b { color: var(--cyan); }
+.npc-skill-other { border-style: dashed; color: var(--muted); }
+.npc-role { color: var(--yellow); font-size: 12px; }
+.npc-notes { color: var(--muted); font-size: 12px; }
+.npc-editor label, .npc-edit-label { color: var(--muted); font-size: 11px; letter-spacing: 1px; }
+.npc-edit-skill { font-size: 12px; }
+.npc-dm { border-top: 1px dashed color-mix(in srgb, var(--yellow) 55%, transparent); }
+.npc-save-template { border-color: var(--yellow); color: var(--yellow); font-size: 12px; }
+.npc-box-tabs button { font-size: 12px; letter-spacing: 1px; border-color: var(--line); color: var(--muted); }
+.npc-box-tabs button.on { background: var(--magenta); border-color: var(--magenta); color: var(--bg); }
+.npc-box-sort { color: var(--muted); font-size: 12px; }
+.npc-tpl { border: 1px solid var(--line); background: var(--cell); }
+.npc-tpl:hover { border-color: var(--magenta); }
+.npc-tpl-main { border: none; background: none; color: var(--text); text-align: left; }
+.npc-tpl-face { border: 1px solid var(--line); background: var(--bg); font-family: var(--font-head); font-weight: 700; color: var(--magenta); }
+.npc-tpl-name { font-family: var(--font-head); font-weight: 700; font-size: 15px; }
+.npc-tpl-sub, .npc-tpl-used { color: var(--muted); font-size: 12px; }
+.npc-tpl-weapons { color: var(--cyan); font-size: 12px; }
+.npc-tpl-actions button { border-color: var(--line); color: var(--muted); font-size: 12px; }
+.npc-tpl-actions .danger { color: var(--magenta); }
+.npc-box-blank { border-style: dashed; border-color: var(--magenta); color: var(--magenta); }
+.token-npc { border-style: double; border-width: 3px; }
+.token-hireling { border-style: dashed; border-width: 2px; }
+.wr-name { font-size: 13px; }
+.wr-ammo { color: var(--cyan); font-size: 12px; }

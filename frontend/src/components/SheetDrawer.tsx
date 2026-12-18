@@ -4,12 +4,17 @@ import type { CharacterSummary, Me, Rules, Sheet, User } from '../types'
 import ImportDialog from './ImportDialog'
 import SheetPanel, { type RollRequest } from './sheet/SheetPanel'
 import type { Targeting } from '../combat'
+import NpcList from './npc/NpcList'
+
+/** ``characterId`` for the NPC list (an NPC's own id opens the list on its card). */
+export const NPC_LIST = 'npc-list'
 
 /**
- * Left drawer: your character sheet. The DM gets the SHEET ▸ chips to switch between every PC,
- * plus NPCs; players can switch to sheets the DM has put on the board.
+ * Left drawer: your character sheet. The DM gets the SHEET ▸ chips to switch between every PC, and the
+ * NPC LIST (every NPC as a small card); players can switch to sheets the DM has put on the board, and
+ * to the NPC list once they have an NPC of their own.
  */
-export default function SheetDrawer({ me, rules, users, characters, characterId, setCharacterId, version, hidden, onAttack }: {
+export default function SheetDrawer({ me, rules, users, characters, characterId, setCharacterId, version, npcVersion, templatesVersion, hidden, onAttack }: {
   me: Me
   rules: Rules
   users: User[]
@@ -17,6 +22,10 @@ export default function SheetDrawer({ me, rules, users, characters, characterId,
   characterId: string | null
   setCharacterId: (id: string | null) => void
   version: number
+  /** bumps when any character changes (the NPC list refetches) */
+  npcVersion: number
+  /** bumps when NPC templates change (the NPC Box refetches) */
+  templatesVersion: number
   hidden: boolean
   /** SHOOT / STRIKE / THROW: pick a target on the board */
   onAttack: (t: Targeting) => void
@@ -27,14 +36,21 @@ export default function SheetDrawer({ me, rules, users, characters, characterId,
   const [hiddenNpcRolls, setHiddenNpcRolls] = useState(true)
   const [importing, setImporting] = useState(false)
 
+  const npcs = characters.filter((c) => c.kind === 'npc')
+  const [fetchedNpc, setFetchedNpc] = useState<string | null>(null)
+  // an NPC just made may not be in ``characters`` yet: its sheet says what it is
+  const npcOpen = characterId === NPC_LIST || npcs.some((c) => c.id === characterId) || (!!characterId && fetchedNpc === characterId)
   useEffect(() => {
     setError('')
-    if (!characterId) {
+    if (!characterId || npcOpen) {
       setSheet(null)
       return
     }
-    api.character(characterId).then(setSheet).catch((e) => setError(e.message))
-  }, [characterId, version])
+    api.character(characterId).then((s) => {
+      if (s.kind === 'npc') setFetchedNpc(s.id)
+      else setSheet(s)
+    }).catch((e) => setError(e.message))
+  }, [characterId, version, npcOpen])
 
   const roll = async (r: RollRequest) => {
     if (!sheet) return
@@ -55,16 +71,12 @@ export default function SheetDrawer({ me, rules, users, characters, characterId,
     onAttack({ characterId: sheet.id, handle: sheet.handle || '?', weaponIndex: i, weapon: sheet.weapons[i]?.name ?? '', typeKey: key, type, modifier })
   }
 
-  const newNpc = async () => {
-    const c = await api.createCharacter({ kind: 'npc', handle: 'New NPC' })
-    setCharacterId(c.id)
-  }
-
   const onChange = useCallback((s: Sheet) => setSheet(s), [])
   const pcs = characters.filter((c) => c.kind === 'pc')
-  const npcs = characters.filter((c) => c.kind === 'npc')
   const ownerColor = (c: CharacterSummary) => users.find((u) => u.id === c.owner_id)?.color ?? 'var(--pink)'
-  const showChips = me.is_dm || characters.length > 1
+  // players: the list only once they have an NPC of their own (a hireling)
+  const showNpcList = me.is_dm || npcs.some((c) => c.owner_id === me.id)
+  const showChips = me.is_dm || pcs.length > 1 || showNpcList
 
   return (
     <aside className={`drawer drawer-left sheet-drawer ${hidden ? 'drawer-hidden' : ''}`}>
@@ -77,17 +89,18 @@ export default function SheetDrawer({ me, rules, users, characters, characterId,
               {c.handle || '(unnamed)'}
             </button>
           ))}
-          {npcs.length > 0 && (
-            <select className={`npc-select ${npcs.some((c) => c.id === characterId) ? 'on' : ''}`} aria-label="NPC sheets"
-              value={npcs.some((c) => c.id === characterId) ? characterId! : ''} onChange={(e) => e.target.value && setCharacterId(e.target.value)}>
-              <option value="">NPCs ▾</option>
-              {npcs.map((c) => <option key={c.id} value={c.id}>{c.handle || '(unnamed)'}</option>)}
-            </select>
+          {showNpcList && (
+            <button className={`sheet-chip npc-list-chip ${npcOpen ? 'on' : ''}`} aria-pressed={npcOpen} onClick={() => setCharacterId(NPC_LIST)}>
+              NPC LIST{me.is_dm ? ` · ${npcs.filter((c) => c.npc?.active !== false).length}` : ''}
+            </button>
           )}
-          {me.is_dm && <button className="sheet-chip sheet-chip-new" onClick={newNpc}>+ NPC</button>}
         </div>
       )}
-      {sheet && (
+      {npcOpen && (
+        <NpcList me={me} rules={rules} users={users} focusId={characterId === NPC_LIST ? null : characterId}
+          version={npcVersion} templatesVersion={templatesVersion} onAttack={onAttack} />
+      )}
+      {sheet && !npcOpen && (
         <div className="sheet-tools">
           <label>roll mod <input type="number" value={modifier} onChange={(e) => setModifier(parseInt(e.target.value) || 0)} /></label>
           {me.is_dm && sheet.kind === 'npc' && (
@@ -103,7 +116,7 @@ export default function SheetDrawer({ me, rules, users, characters, characterId,
       )}
       {importing && sheet && <ImportDialog sheet={sheet} onDone={setSheet} onClose={() => setImporting(false)} />}
       {error && <div className="alert alert-error">✕ {error}</div>}
-      {sheet ? (
+      {npcOpen ? null : sheet ? (
         <SheetPanel key={sheet.id} sheet={sheet} rules={rules} users={users} isDm={me.is_dm} onChange={onChange} onRoll={roll} onAttack={attack} />
       ) : (
         <p className="hint drawer-empty">{me.is_dm ? 'pick a sheet above' : 'no sheet yet'}</p>

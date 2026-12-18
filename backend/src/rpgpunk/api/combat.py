@@ -125,7 +125,7 @@ def _plan(store, user: dict, data: dict) -> dict:
     sight = terrain.line_of_fire(from_cell, cell)
     cover = sight == COVER and kind == "ranged" and not explosive
     allowed = {
-        "aimed": kind == "ranged" and not explosive and bool(t["dmg"]),
+        "aimed": kind == "ranged" and not explosive and bool(t["dmg"]) and not (t["effect"] or {}).get("no_aim"),
         "autofire": kind == "ranged" and t["autofire"] > 0,
     }
     aimed = bool(data.get("aimed")) and allowed["aimed"]
@@ -191,7 +191,7 @@ def _plan(store, user: dict, data: dict) -> dict:
     if effect.get("area"):
         notes.append(effect["area"])
     if effect.get("ignite"):
-        notes.append("sets alight anyone it damages (2 HP a turn until they put it out)")
+        notes.append(f"sets alight anyone it damages ({effect['ignite']} HP a turn until they put it out)")
     if explosive:
         notes.append("hits everyone in the 5 × 5 squares; REF 8+ can dodge out of it")
 

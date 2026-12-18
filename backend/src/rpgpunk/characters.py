@@ -91,7 +91,13 @@ def blank_sheet(kind: str = "pc", owner_id: str | None = None) -> dict:
         # Free-form extras the DM may want on NPC stat blocks.
         "extra": {},
         "schema": SCHEMA_VERSION,
-    }
+    } | (_npc_block() if kind == "npc" else {})
+
+
+def _npc_block() -> dict:
+    from .npcs import blank_npc_block  # npcs imports this module
+
+    return {"npc": blank_npc_block()}
 
 
 def blank_weapon() -> dict:
@@ -102,7 +108,7 @@ def blank_cyberware() -> dict:
     return {"name": "", "data": "", "hl": 0}
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def migrate_sheet(sheet: dict) -> bool:
@@ -113,6 +119,7 @@ def migrate_sheet(sheet: dict) -> bool:
     gear qty, cyberware hl, weapon mag/skill.
     v3 (2026-12): weapons without a skill get one guessed from their name, and a bare damage
     number (the paper sheet's "2") becomes "2d6", so their ATK / DMG buttons can roll.
+    v4 (2026-12): NPC sheets get an ``npc`` block (see npcs.py); their card shows the skills they have.
     """
     schema = sheet.get("schema", 1)
     if schema >= SCHEMA_VERSION:
@@ -122,6 +129,11 @@ def migrate_sheet(sheet: dict) -> bool:
     for w in sheet.get("weapons") or []:
         if isinstance(w, dict):
             fill_weapon(w)
+    if sheet.get("kind") == "npc" and not isinstance(sheet.get("npc"), dict):
+        from .npcs import blank_npc_block
+
+        trained = [k for k, v in (sheet.get("skills") or {}).items() if _int(v)]
+        sheet["npc"] = blank_npc_block(type=sheet.get("role") or "", skills=trained)
     sheet["schema"] = SCHEMA_VERSION
     return True
 
@@ -228,6 +240,9 @@ def derived(sheet: dict) -> dict:
 
     stats = {s: _int(sheet.get("stats", {}).get(s)) for s in rules.STATS}
     hp_max = rules.hit_points(stats["BODY"], stats["WILL"])
+    npc_hp = _int((sheet.get("npc") or {}).get("hp_max")) if sheet.get("kind") == "npc" else 0
+    if npc_hp > 0:  # an NPC's stat block gives its HP (the book's don't follow the formula)
+        hp_max = npc_hp
     sw = rules.seriously_wounded_threshold(hp_max)
     hp_current = _int(sheet.get("hp_current"))
     humanity = sheet.get("humanity") or {}

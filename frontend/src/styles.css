@@ -239,3 +239,61 @@ html, body, #root { margin: 0; height: 100%; }
 .mm-layer-name { flex: 1; text-align: left; }
 .mm-actions { margin-top: auto; gap: 8px; }
 .mm-actions .slant-btn { align-self: stretch; }
+
+/* --- NPCs (structure; look in theme/hud.css) */
+.npc-list { display: flex; flex-direction: column; gap: 8px; padding: 0 0 16px; }
+.npc-list > .npc-card, .npc-list > .alert, .npc-list > .hint { margin: 0 12px; }
+.npc-list-tools { position: sticky; top: 0; z-index: 2; background: var(--panel); }
+.npc-card { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; scroll-margin: 48px; }
+.npc-head { display: flex; align-items: center; gap: 8px; }
+.npc-face { flex: 0 0 40px; width: 40px; height: 40px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.npc-face img { width: 100%; height: 100%; object-fit: cover; }
+.npc-ident { flex: 1; min-width: 0; }
+.npc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.npc-sub { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.npc-init { display: flex; flex-direction: column; align-items: center; min-width: 40px; }
+.npc-init .tiny { width: 48px; }
+.npc-vitals { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.npc-hp { flex: 1 1 200px; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.npc-hp-bar { flex: 1; min-width: 60px; }
+.npc-sp { display: flex; gap: 8px; align-items: center; }
+.npc-wound { flex-basis: 100%; }
+.npc-card .card-list { gap: 4px; }
+.npc-card .weapon-card { padding: 5px 8px; gap: 4px; }
+.npc-card .weapon-actions { flex-wrap: wrap; }
+.npc-more { display: flex; flex-direction: column; gap: 6px; }
+.npc-more[open] > summary { margin-bottom: 6px; }
+.npc-stats { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 3px; }
+.npc-stat { display: flex; flex-direction: column; align-items: center; padding: 2px 0; min-height: 0; }
+.npc-skills { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.npc-notes { white-space: pre-wrap; margin-top: 4px; }
+.npc-editor { display: flex; flex-direction: column; gap: 8px; }
+.npc-edit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
+.npc-edit-grid label { display: flex; flex-direction: column; gap: 2px; }
+.npc-edit-grid label > span, .npc-edit-grid label:has(.tiny) { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px; }
+.npc-edit-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px 8px; }
+.npc-edit-stats label { display: flex; align-items: center; gap: 4px; }
+.npc-editor .tiny { width: 52px; padding: 2px 4px; }
+.npc-edit-skills { display: flex; flex-direction: column; gap: 3px; }
+.npc-edit-skill { display: grid; grid-template-columns: 1fr 40px 56px 28px; gap: 6px; align-items: center; }
+.npc-edit-add { grid-template-columns: 1fr auto; }
+.npc-multi-name { width: 110px; padding: 1px 4px; }
+.npc-dm { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding-top: 8px; }
+.npc-box { width: min(720px, 96vw); }
+.npc-box-body { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; max-height: min(78vh, 760px); }
+.npc-box-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.npc-box-tabs { display: flex; gap: 4px; }
+.npc-box-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; }
+.npc-tpl { display: flex; align-items: stretch; }
+.npc-tpl-main { flex: 1; display: flex; align-items: center; gap: 10px; padding: 8px 10px; min-width: 0; cursor: pointer; }
+.npc-tpl-face { flex: 0 0 36px; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.npc-tpl-face img { width: 100%; height: 100%; object-fit: cover; }
+.npc-tpl-ident { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.npc-tpl-sub { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.npc-tpl-weapons { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.npc-tpl-used { flex: 0 0 auto; text-align: right; }
+.npc-tpl-actions { display: flex; flex-direction: column; gap: 2px; padding: 4px; }
+.npc-box-foot { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.weapon-row-compact { display: flex; align-items: center; gap: 5px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+.weapon-row-compact .wr-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.weapon-row-compact button { min-height: 26px; padding: 2px 6px; font-size: 12px; }

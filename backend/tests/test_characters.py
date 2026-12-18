@@ -147,7 +147,7 @@ def test_migrate_v2_weapons_get_skill_and_dice():
         {"name": "Assault Rifle", "dmg": "5d6", "skill": "autofire"},  # a chosen skill stays
         {"name": "Cyberdeck", "dmg": "", "skill": ""},
     ]}
-    assert migrate_sheet(sheet) and sheet["schema"] == 3
+    assert migrate_sheet(sheet) and sheet["schema"] == 4
     got = [(w["skill"], w["dmg"]) for w in sheet["weapons"]]
     assert got == [("melee_weapon", "1d6"), ("handgun", "2d6"), ("handgun", "4d6"),
                    ("heavy_weapons", "6d6"), ("autofire", "5d6"), ("", "")]

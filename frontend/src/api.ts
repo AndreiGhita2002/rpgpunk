@@ -1,6 +1,4 @@
-import type {
-  AttackPreview, BoardElement, BoardSettings, CharacterSummary, ImportResult, LogMessage, Me, Resource, Rules, Sheet, SheetEdit, Stroke, TokenPreset, User,
-} from './types'
+import type { AttackPreview, BoardElement, BoardSettings, CharacterSummary, ImportResult, LogMessage, Me, NpcBox, NpcTemplate, Resource, Rules, Sheet, SheetEdit, Stroke, TokenPreset, User } from './types'
 import type { GridMap } from './map/grid'
 
 export class ApiError extends Error {
@@ -61,6 +59,15 @@ export const api = {
   createCharacter: (fields: { kind?: 'pc' | 'npc'; owner_id?: string; handle?: string } = {}) =>
     post<Sheet>('/api/characters', fields),
   editCharacter: (id: string, changes: Change[]) => patch<Sheet>(`/api/characters/${id}`, { changes }),
+
+  // NPCs: the DM's (and hirelings' owners') compact sheets, and the NPC Box of templates
+  npcs: () => get<Sheet[]>('/api/npcs'),
+  spawnNpc: (templateId?: string) => post<Sheet>('/api/npcs', templateId ? { template_id: templateId } : {}),
+  setNpcOwner: (id: string, ownerId: string | null) => patch<Sheet>(`/api/npcs/${id}/owner`, { owner_id: ownerId }),
+  npcTemplates: () => get<NpcBox>('/api/npc-templates'),
+  saveNpcTemplate: (characterId: string, name?: string) => post<NpcTemplate>('/api/npc-templates', { character_id: characterId, name }),
+  renameNpcTemplate: (id: string, name: string) => patch<NpcTemplate>(`/api/npc-templates/${encodeURIComponent(id)}`, { name }),
+  deleteNpcTemplate: (id: string) => del(`/api/npc-templates/${encodeURIComponent(id)}`),
   importPdf: (id: string, file: File) => request<ImportResult>('POST', `/api/characters/${id}/import-pdf`, form(file)),
   /** a sheet document (or {sheet}); only the top-level keys given are replaced */
   importJson: (id: string, doc: unknown) => post<Sheet>(`/api/characters/${id}/import-json`, doc),

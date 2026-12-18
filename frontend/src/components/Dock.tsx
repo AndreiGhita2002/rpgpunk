@@ -4,6 +4,8 @@ import type { BoardElement, CharacterSummary, Me, Resource, Stroke, TokenPreset,
 import { RESOURCE_MIME, TOKEN_MIME, type Tool } from './Board'
 import GridMapView from '../map/GridMapView'
 import TokenDialog from './TokenDialog'
+import NpcBox from './npc/NpcBox'
+import { THREAT_NAMES } from './npc/NpcCard'
 
 interface Props {
   me: Me
@@ -19,8 +21,10 @@ interface Props {
   resources: Resource[]
   elements: BoardElement[]
   strokes: Stroke[]
-  /** DM: reusable NPC tokens for the NPCS tray */
+  /** DM: reusable tokens for the TOKENS tray */
   tokenPresets: TokenPreset[]
+  /** bumps when NPC templates change (the NPC Box refetches) */
+  templatesVersion: number
   onOpenSheet: (characterId: string) => void
   /** open a grid map in the map maker */
   onEditMap: (resourceId: string) => void
@@ -28,14 +32,16 @@ interface Props {
 
 const WIDTHS = [2, 4, 8, 16]
 const INKS = ['#ffd319', '#ff2a6d', '#00f0ff', '#05ffa1', '#e6e1f0']
-const TABS = ['MAPS', 'PCS', 'NPCS', 'MEDIA', 'DOCS'] as const
+// NPCS: the NPCs we track (sheets with HP, like PCS); TOKENS: plain tokens for everyone not worth tracking
+const TABS = ['MAPS', 'PCS', 'NPCS', 'TOKENS', 'MEDIA', 'DOCS'] as const
 type Tab = (typeof TABS)[number]
-const ACCEPT: Record<Exclude<Tab, 'PCS'>, string> = {
+type UploadTab = 'MAPS' | 'MEDIA' | 'DOCS'
+const ACCEPT: Record<UploadTab, string> = {
   MAPS: 'image/png,image/jpeg,image/webp,image/gif',
-  NPCS: 'image/png,image/jpeg,image/webp,image/gif',
   MEDIA: 'image/*,video/mp4,video/webm,audio/mpeg,audio/ogg',
   DOCS: 'application/pdf,text/plain,text/markdown',
 }
+const isUploadTab = (t: Tab): t is UploadTab => t in ACCEPT
 const MAX_UPLOAD = 25 * 1024 * 1024
 const TRAY_KEY = 'rpgpunk.trayOpen'
 
@@ -114,6 +120,7 @@ function DmDock(p: Props) {
   const [error, setError] = useState('')
   // the + Token dialog: 'new', or a preset to edit
   const [tokenDialog, setTokenDialog] = useState<TokenPreset | 'new' | null>(null)
+  const [npcBox, setNpcBox] = useState(false)
 
   const toggleTray = () => {
     setOpen((o) => {
@@ -138,12 +145,10 @@ function DmDock(p: Props) {
     }
   }
 
-  const newNpc = async () => {
-    const c = await api.createCharacter({ kind: 'npc', handle: 'New NPC' })
-    p.onOpenSheet(c.id)
-  }
-
-  const items = p.resources.filter((r) => tabOf(r, p.characters) === tab)
+  // NPC sheets are listed from the characters (active ones), not as sheet resources
+  const items = p.resources.filter((r) => tabOf(r, p.characters) === tab && tab !== 'NPCS')
+  const npcs = p.characters.filter((c) => c.kind === 'npc' && c.npc?.active !== false)
+    .sort((a, b) => (a.handle || '').localeCompare(b.handle || ''))
   const players = p.users.filter((u) => !u.is_dm && u.name)
 
   return (
@@ -152,10 +157,10 @@ function DmDock(p: Props) {
         {open && TABS.map((t) => (
           <button key={t} className={`dock-tab ${tab === t ? 'on' : ''}`} aria-pressed={tab === t} onClick={() => setTab(t)}>{t}</button>
         ))}
-        {open && tab !== 'PCS' && (
+        {open && isUploadTab(tab) && (
           <label className="dock-upload" title={tab === 'MAPS' ? 'upload images as maps' : 'png, jpg, gif, webp, pdf, video, audio, text — 25 MB max'}>
             {uploading ? 'uploading…' : '⇪ upload'}
-            <input type="file" multiple hidden accept={ACCEPT[tab as Exclude<Tab, 'PCS'>]} onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
+            <input type="file" multiple hidden accept={ACCEPT[tab]} onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
           </label>
         )}
         <button className="dock-tray-toggle" aria-expanded={open} onClick={toggleTray} title={open ? 'hide the asset tray' : 'show the asset tray'}>
@@ -176,7 +181,21 @@ function DmDock(p: Props) {
             )
           })}
           {tab === 'PCS' && !players.length && <span className="hint dock-empty">no players yet — add them in SETTINGS</span>}
-          {tab === 'NPCS' && (
+          {tab === 'NPCS' && npcs.map((c) => {
+            const owner = p.users.find((u) => u.id === c.owner_id)
+            const onBoard = p.elements.filter((e) => e.token?.kind === 'sheet' && e.token.character_id === c.id).length
+            return (
+              <Thumb key={c.id} kind={`${c.npc ? THREAT_NAMES[c.npc.threat] : 'NPC'}${onBoard ? ` · ON BOARD${onBoard > 1 ? ` ×${onBoard}` : ''}` : ''}`}
+                color={owner?.color ?? 'var(--magenta)'} name={c.handle || '(unnamed)'} image={c.image ?? undefined}
+                title={`${c.handle}${c.npc?.type && c.npc.type !== c.handle ? ` (${c.npc.type})` : ''}: drag its token onto the board, double-click to open its card`}
+                onDragStart={(e) => e.dataTransfer.setData(TOKEN_MIME, JSON.stringify({ kind: 'sheet', character_id: c.id }))}
+                onOpen={() => p.onOpenSheet(c.id)}>
+                <button aria-label={`Open ${c.handle}`} title="open its card" onClick={() => p.onOpenSheet(c.id)}>✎</button>
+              </Thumb>
+            )
+          })}
+          {tab === 'NPCS' && <button className="thumb thumb-new" onClick={() => setNpcBox(true)} title="the NPC Box: the book's NPCs and your saved ones">+ NPC</button>}
+          {tab === 'TOKENS' && (
             <>
               <Thumb kind="☠ ENEMY" color="var(--magenta)" name="token" title="enemy token: drag onto the board"
                 onDragStart={(e) => e.dataTransfer.setData(TOKEN_MIME, JSON.stringify({ kind: 'enemy' }))} />
@@ -229,10 +248,9 @@ function DmDock(p: Props) {
               </Thumb>
             )
           })}
-          {tab === 'NPCS' && <button className="thumb thumb-new" onClick={newNpc}>+ NPC</button>}
-          {tab === 'NPCS' && <button className="thumb thumb-new thumb-new-token" onClick={() => setTokenDialog('new')}
-            title="a reusable NPC token: pick its icon and colour">+ Token</button>}
-          {!items.length && tab !== 'NPCS' && tab !== 'PCS' && (
+          {tab === 'TOKENS' && <button className="thumb thumb-new thumb-new-token" onClick={() => setTokenDialog('new')}
+            title="a reusable token: pick its icon and colour">+ Token</button>}
+          {!items.length && isUploadTab(tab) && (
             <span className="hint dock-empty">
               {tab === 'MAPS' ? 'no maps yet — build one in MAP MAKER, or ⇪ upload an image to use as a map' : tab === 'DOCS' ? 'no documents yet — ⇪ upload a PDF' : 'no media yet — ⇪ upload images, gifs, video or audio'}
             </span>
@@ -266,6 +284,7 @@ function DmDock(p: Props) {
         <StrokeTools p={p} />
       </div>
       {tokenDialog && <TokenDialog preset={tokenDialog === 'new' ? undefined : tokenDialog} onClose={() => setTokenDialog(null)} />}
+      {npcBox && <NpcBox version={p.templatesVersion} onClose={() => setNpcBox(false)} onSpawned={(s) => { setNpcBox(false); p.onOpenSheet(s.id) }} />}
     </nav>
   )
 }

@@ -34,6 +34,9 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   const [resources, setResources] = useState<Resource[]>([])
   // per-character change counter; components refetch a sheet when its number bumps
   const [charVersion, setCharVersion] = useState<Record<string, number>>({})
+  // any character changed (the NPC list refetches); NPC templates changed (the NPC Box refetches)
+  const [npcVersion, setNpcVersion] = useState(0)
+  const [templatesVersion, setTemplatesVersion] = useState(0)
 
   const [tool, setTool] = useState<Tool | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -125,14 +128,18 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
         }),
       'character:updated': ({ id, summary }: { id: string; summary: CharacterSummary }) => {
         bump(id)
+        setNpcVersion((v) => v + 1)
         setCharacters((cs) => cs.map((c) => (c.id === id ? summary : c)))
         setResources((rs) => rs.map((r) => (r.character_id === id ? { ...r, name: summary.handle || '(unnamed)' } : r)))
       },
       'character:created': () => {
+        setNpcVersion((v) => v + 1)
         loadCharacters()
         loadResources()
       },
+      'npc-templates:changed': () => setTemplatesVersion((v) => v + 1),
       'character:deleted': ({ id }: { id: string }) => {
+        setNpcVersion((v) => v + 1)
         setCharacters((cs) => cs.filter((c) => c.id !== id))
         setSheetId((cur) => (cur === id ? null : cur))
       },
@@ -219,6 +226,8 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
           characterId={sheetId}
           setCharacterId={setSheetId}
           version={sheetId ? charVersion[sheetId] ?? 0 : 0}
+          npcVersion={npcVersion}
+          templatesVersion={templatesVersion}
           hidden={!sheetOpen}
           onAttack={(t) => { setTargeting(t); setSelectedId(null) }}
         />
@@ -277,6 +286,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
             elements={elements}
             strokes={strokes}
             tokenPresets={tokenPresets}
+            templatesVersion={templatesVersion}
             onOpenSheet={openSheet}
             onEditMap={(id) => setMapMaker({ id })}
           />
