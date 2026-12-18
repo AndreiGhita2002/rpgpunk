@@ -663,7 +663,10 @@ export default function Board(props: Props) {
     return best
   }
   const onAimMove = (e: React.PointerEvent) => {
-    const c = cellOf(toWorld(e))
+    const p = toWorld(e)
+    // over a token (big ones span several tiles): aim at its centre, as a click there would
+    const over = shooter ? tokenAt(p) : null
+    const c = over && over.id !== shooter?.id ? cellOf([over.x + over.w / 2, over.y + over.h / 2]) : cellOf(p)
     if (!aimCell || c[0] !== aimCell[0] || c[1] !== aimCell[1]) setAimCell(c)
     if (shooterCell) {
       aimLine.current = { a: shooterCell, b: c }
@@ -963,7 +966,18 @@ export default function Board(props: Props) {
   )
 }
 
-/** A measurement: both tiles outlined, a line between their centres, and the distance. */
+/** What a ruler end outlines: the (topmost) token standing in that tile, at its own size, or else the tile. */
+function endBox(elements: BoardElement[], [c, r]: [number, number]) {
+  let best: BoardElement | null = null
+  for (const el of elements) {
+    if (!el.token) continue
+    const [tc, tr] = cellOf([el.x + el.w / 2, el.y + el.h / 2])
+    if (tc === c && tr === r && (!best || el.z > best.z)) best = el
+  }
+  return best ? { x: best.x, y: best.y, w: best.w, h: best.h } : { x: c * CELL, y: r * CELL, w: CELL, h: CELL }
+}
+
+/** A measurement: both tiles outlined (or the tokens in them), a line between their centres, and the distance. */
 function RulerMark({ ruler, elements, zoom, sqrt2, color, name, extra, bad, attack }: {
   ruler: Ruler
   /** a diagonal step costs √2 squares */
@@ -996,9 +1010,10 @@ function RulerMark({ ruler, elements, zoom, sqrt2, color, name, extra, bad, atta
     <g className={`ruler ${ruler.live ? 'is-live' : ''} ${name ? 'ruler-other' : 'ruler-mine'} ${attack ? 'ruler-attack' : ''} ${bad ? 'is-bad' : ''}`}
       style={color ? ({ '--ruler': color } as React.CSSProperties) : undefined} role="img" aria-label={`Distance: ${label}${tiles ? `, ${tiles}` : ''}`}>
       <title>{`${label}${tiles ? ` · ${tiles}` : ''} (a diagonal step counts as ${sqrt2 ? '√2 squares' : 'one square'})`}</title>
-      {[a, b].map(([c, r], i) => (
-        <rect key={i} className="ruler-cell" x={c * CELL} y={r * CELL} width={CELL} height={CELL} strokeWidth={2 * k} />
-      ))}
+      {[a, b].map((cell, i) => {
+        const box = endBox(elements, cell)
+        return <rect key={i} className="ruler-cell" x={box.x} y={box.y} width={box.w} height={box.h} strokeWidth={2 * k} />
+      })}
       <line className="ruler-line" x1={ax} y1={ay} x2={bx} y2={by} strokeWidth={2 * k} strokeDasharray={`${6 * k} ${4 * k}`} />
       <circle className="ruler-end" cx={ax} cy={ay} r={3 * k} />
       <circle className="ruler-end" cx={bx} cy={by} r={3 * k} />

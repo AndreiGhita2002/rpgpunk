@@ -39,7 +39,8 @@ TOKEN_KINDS = ("pc", "enemy", "sheet")
 TOKEN_SIZE = 32.0  # one board grid cell
 CELL = 32
 SETTINGS_ID = "board"
-DEFAULT_SETTINGS = {"snap_tokens": True, "diagonal_sqrt2": False, "cover_penalty": 4}
+DEFAULT_SETTINGS = {"snap_tokens": True, "diagonal_sqrt2": False, "cover_penalty": 4, "hp_bars": "owners"}
+HP_BARS = ("everyone", "owners")  # who sees tokens' health bars, besides the DM
 MAX_COVER_PENALTY = 10
 PRESETS_ID = "token_presets"
 MAX_ICON = 16  # code points: room for ZWJ emoji sequences
@@ -145,7 +146,8 @@ def move_of(c: dict | None, d: dict | None = None) -> int:
 
 
 def element_out(store, el: dict, for_dm: bool = True, viewer_id: str | None = None) -> dict:
-    """An element as sent to a viewer. Players don't get NPC tokens' HP, except the NPC's owner."""
+    """An element as sent to a viewer. Players get a token's HP when ``settings.hp_bars`` is "everyone", or
+    when the token is theirs ("owners": their PC, their hireling)."""
     out = dict(el)
     out.setdefault("hidden", False)
     r = store.resources.get(el["resource_id"]) if el.get("resource_id") else None
@@ -157,9 +159,13 @@ def element_out(store, el: dict, for_dm: bool = True, viewer_id: str | None = No
         image = (c or {}).get("image")
         hp = None
         move = None
-        if c and (for_dm or c.get("kind") == "pc" or (viewer_id and c.get("owner_id") == viewer_id)):
+        owner = token_owner(token, c)
+        mine = for_dm or bool(viewer_id and owner == viewer_id)
+        show_hp = c and (mine or board_settings(store)["hp_bars"] == "everyone")
+        if c and (mine or c.get("kind") == "pc"):
+            move = move_of(c, characters.derived(c))
+        if show_hp:
             d = characters.derived(c)
-            move = move_of(c, d)
             if d["hp_max"] > 0:
                 hp = {
                     "current": characters._int(c.get("hp_current")),
@@ -176,6 +182,13 @@ def element_out(store, el: dict, for_dm: bool = True, viewer_id: str | None = No
             "owner_id": (c or {}).get("owner_id"),
         }
     return out
+
+
+def token_owner(token: dict, c: dict | None) -> str | None:
+    """The player a token belongs to: a PC token's player, or the owner of the sheet it shows."""
+    if token.get("kind") == "pc" and token.get("user_id"):
+        return token["user_id"]
+    return (c or {}).get("owner_id")
 
 
 def owns_token(user: dict, el: dict) -> bool:
@@ -272,10 +285,13 @@ def emit_element(store, el: dict, was_hidden: bool | None = None) -> None:
     else:
         emit_dm("board:element", out)
         emit_players("board:element", players_out)
-        # an NPC's owner also sees its health bar: their copy follows the players' one (same socket, in order)
-        owner = (out.get("token") or {}).get("owner_id")
-        if owner and (out.get("token") or {}).get("sheet_kind") == "npc":
-            emit_user(owner, "board:element", element_out(store, el, for_dm=False, viewer_id=owner))
+        # the token's owner sees more (its health bar): their copy follows the players' one (same socket, in order)
+        token = el.get("token") or {}
+        owner = token_owner(token, token_character(store, token)) if token.get("kind") in ("pc", "sheet") else None
+        if owner:
+            mine = element_out(store, el, for_dm=False, viewer_id=owner)
+            if mine != players_out:
+                emit_user(owner, "board:element", mine)
 
 
 def _restack(store, element_id: str, step: int) -> list[dict]:
@@ -322,7 +338,8 @@ def get_board():
 def edit_settings():
     """Body: any of ``snap_tokens`` (tokens dropped on a map snap to its cells), ``diagonal_sqrt2``
     (a diagonal step costs √2 squares when moving and measuring range, not 1) and ``cover_penalty``
-    (0-10: taken off a shot through cover). They apply to everyone."""
+    (0-10: taken off a shot through cover) and ``hp_bars`` ("everyone" or "owners": who sees tokens'
+    health bars besides the DM). They apply to everyone; clients reload the board when hp_bars changes."""
     store = get_store()
     data = body()
     fields = {k: bool(data[k]) for k in ("snap_tokens", "diagonal_sqrt2") if k in data}
@@ -331,6 +348,10 @@ def edit_settings():
         if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= MAX_COVER_PENALTY:
             abort(400, f"cover_penalty must be a whole number 0-{MAX_COVER_PENALTY}")
         fields["cover_penalty"] = v
+    if "hp_bars" in data:
+        if data["hp_bars"] not in HP_BARS:
+            abort(400, "hp_bars must be " + " or ".join(HP_BARS))
+        fields["hp_bars"] = data["hp_bars"]
     if store.settings.get(SETTINGS_ID):
         store.settings.update(SETTINGS_ID, fields)
     else:

@@ -298,3 +298,4 @@ html, body, #root { margin: 0; height: 100%; }
 .weapon-row-compact { display: flex; align-items: center; gap: 5px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
 .weapon-row-compact .wr-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .weapon-row-compact button { min-height: 26px; padding: 2px 6px; font-size: 12px; }
+.vital-input { width: 4.5em; text-align: right; }

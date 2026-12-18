@@ -331,8 +331,7 @@ export function WeaponList(c: Ctx & { title?: string | false; compact?: boolean;
                 <div className="weapon-top"><span>{w.name}</span><span className="muted small">{meta}</span></div>
                 {w.notes && <div className="muted small">{w.notes}</div>}
                 <div className="weapon-actions">
-                  <span className="muted small">{mag ? `${ammo}/${mag}` : w.ammo || 'melee'}</span>
-                  <span className="weapon-pips">{mag > 0 && <Pips value={ammo} max={mag} />}</span>
+                  <span className={mag ? 'weapon-ammo' : 'muted small'} title={mag ? 'rounds left / magazine' : undefined}>{mag ? `${ammo}/${mag}` : w.ammo || 'melee'}</span>
                   {mag > 0 && c.canEdit && (
                     <>
                       <button className="ammo-btn" title="spend one round" aria-label={`Spend one round of ${w.name}`}

@@ -291,7 +291,7 @@ button.skill-row:disabled { opacity: 1; cursor: default; }
 .weapon-card { border: 1px solid color-mix(in srgb, var(--cyan) 27%, transparent); background: var(--cell); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
 .weapon-top { display: flex; justify-content: space-between; gap: 8px; }
 .weapon-actions { display: flex; align-items: center; gap: 8px; }
-.weapon-pips { flex: 1; min-width: 0; }
+.weapon-ammo { flex: 1; min-width: 0; color: var(--cyan); font-size: 13px; letter-spacing: 0.5px; }
 .atk-btn { background: var(--cyan); color: var(--bg); border: none; font-size: 12px; padding: 6px 8px; }
 .dmg-btn { color: var(--magenta); border-color: var(--magenta); font-size: 12px; padding: 6px 8px; }
 .ammo-btn { font-size: 11px; padding: 2px 6px; min-height: 24px; color: var(--muted); }
@@ -725,3 +725,4 @@ button.npc-stat:hover, .npc-skill:hover { border-color: var(--cyan); }
 .wr-name { font-size: 13px; }
 .wr-ammo { color: var(--cyan); font-size: 12px; }
 .npc-delete-btn { border-color: color-mix(in srgb, var(--magenta) 60%, transparent); color: var(--magenta); }
+.vital-input { font-family: var(--font-head); font-weight: 700; font-size: 16px; padding: 1px 6px; }

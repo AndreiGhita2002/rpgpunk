@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
 import { useSocket } from '../socket'
 import type { AttackPreview, BoardElement, BoardSettings, CharacterSummary, LogMessage, Me, Resource, Rules, Stroke, TokenPreset, User } from '../types'
@@ -48,7 +48,8 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   const [importOpen, setImportOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [sheetId, setSheetId] = useState<string | null>(me.character_id)
-  const [settings, setSettings] = useState<BoardSettings>({ snap_tokens: true, diagonal_sqrt2: false, cover_penalty: 4 })
+  const [settings, setSettings] = useState<BoardSettings>({ snap_tokens: true, diagonal_sqrt2: false, cover_penalty: 4, hp_bars: 'owners' })
+  const hpBarsRef = useRef<BoardSettings['hp_bars'] | null>(null)
   const [tokenPresets, setTokenPresets] = useState<TokenPreset[]>([])
   // everyone else's rulers, live over the socket
   const [rulers, setRulers] = useState<Record<string, SharedRuler>>({})
@@ -80,6 +81,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
       setElements(b.elements)
       setStrokes(b.strokes)
       setSettings(b.settings)
+      hpBarsRef.current = b.settings.hp_bars
       setTokenPresets(b.token_presets ?? [])
     })
     api.log().then(setLog)
@@ -116,7 +118,12 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
       // another DM dragging: live geometry, the real update follows on drop
       'board:preview': ({ id, ...geo }: BoardPreview) => setElements((els) => els.map((el) => (el.id === id ? { ...el, ...geo } : el))),
       'board:strokes:cleared': () => setStrokes([]),
-      'board:settings': setSettings,
+      'board:settings': (s: BoardSettings) => {
+        setSettings(s)
+        // who sees health bars changed: the server sends tokens' HP per viewer, so fetch them again
+        if (hpBarsRef.current !== null && hpBarsRef.current !== s.hp_bars) api.board().then((b) => setElements(b.elements))
+        hpBarsRef.current = s.hp_bars
+      },
       'board:token-presets': setTokenPresets,
       // someone's ruler moved (no cells: they put it away)
       'board:ruler': ({ user_id, a, b }: { user_id: string; a: SharedRuler['a'] | null; b: SharedRuler['b'] | null }) =>

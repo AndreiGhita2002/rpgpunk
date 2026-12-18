@@ -188,8 +188,8 @@ export default function SheetPanel({ sheet, rules, users, isDm, onChange, onRoll
           <div className="vital-top">
             <span>HP</span>
             <span className="vital-num">
-              {ed && <Stepper path="hp_current" current={num(sheet.hp_current)} pending={pending} label="HP" min={-99} max={d.hp_max} className="vital-step" />}
-              <b>{hp}</b> / {d.hp_max}
+              {ed ? <Field path="hp_current" sheet={sheet} commit={commit} type="number" className="vital-input" label="HP" />
+                : <b>{hp}</b>} / {d.hp_max}
             </span>
           </div>
           <SegBar value={hp} max={d.hp_max} color="var(--magenta)" />

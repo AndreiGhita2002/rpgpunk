@@ -313,6 +313,8 @@ export interface BoardSettings {
   diagonal_sqrt2: boolean
   /** taken off a shot through cover (0-10) */
   cover_penalty: number
+  /** who sees tokens' health bars besides the DM: every player, or only the token's own player */
+  hp_bars: 'everyone' | 'owners'
 }
 
 export interface Stroke {

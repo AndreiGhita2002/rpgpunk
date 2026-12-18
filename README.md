@@ -26,7 +26,7 @@ the DM: a JSON body makes it a POST (`remote npcs '{"template_id": "book:bodygua
 a multipart upload, and `-n` prints the request without sending it. Or `make pull` to mirror db.json +
 uploads into `data-remote/` and `make remote-backend` to run it on :5051 (the DM token works there too).
 **SETTINGS** in the top bar (everyone) is one page: CLIENT OPTIONS (your handle and colour, and this browser's board grid)
-and, for the DM, DM OPTIONS: the table's rules (`PATCH /api/board/settings`: `snap_tokens`, `diagonal_sqrt2`, `cover_penalty`) and the crew.
+and, for the DM, DM OPTIONS: the table's rules (`PATCH /api/board/settings`: `snap_tokens`, `diagonal_sqrt2`, `cover_penalty`, `hp_bars`) and the crew.
 There the DM can also add players and reissue tokens, rename anyone (click
 their handle), and hand a player a sheet from the SHEET column, or **+ new ⇪** for one without a finished
 sheet: a blank sheet straight into the PDF / JSON import, which becomes theirs once the import succeeds.
@@ -96,7 +96,8 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   target roll Resist Torture/Drugs. Not modelled: shotgun shells, suppressive fire, where a miss lands.
   Any sheet can become a token (`token: {kind: "sheet", character_id}`) from the ⇲ button on the sheet:
   same square, magenta for NPCs (double border; a hireling's dashed, in its owner's colour), several per
-  sheet allowed; players don't get NPC tokens' HP, except the NPC's owner. A sheet
+  sheet allowed. Who gets a token's HP (its health bar) is the DM's `hp_bars` setting: "owners" (default: the DM and
+  the token's own player, i.e. a PC's player or a hireling's owner) or "everyone". A sheet
   that is a player's current character makes their PC token instead.
   Selecting a PC token gives the DM a sheet picker: it sets the player's `character_id` (as SETTINGS
   does), and the old sheet stays. A sheet is one player's character at a time: giving it to someone else

@@ -134,3 +134,36 @@ def test_hirelings(app, dm, player, make_player, store, rig):
     # taken back
     dm.patch(f"/api/npcs/{bg['id']}/owner", json={"owner_id": None})
     assert player.get("/api/npcs").json == [] and bar(player) is None
+
+
+def test_hp_bars_setting(app, dm, player, make_player, store):
+    """'owners' (default): the DM and each token's player; 'everyone': every bar to every player."""
+    c, pc_tok, ganger, ganger_tok = _setup(dm, player, store)
+    other = make_player("Rook", "#87d7ff")
+    watcher = socketio.test_client(app, flask_test_client=other)
+
+    def hp(client, tok):
+        return next(e for e in client.get("/api/board").json["elements"] if e["id"] == tok["id"])["token"]["hp"]
+
+    assert dm.get("/api/board").json["settings"]["hp_bars"] == "owners"
+    assert hp(dm, pc_tok) and hp(dm, ganger_tok)
+    assert hp(player, pc_tok) and hp(player, ganger_tok) is None  # their own PC only
+    assert hp(other, pc_tok) is None and hp(other, ganger_tok) is None
+    assert next(e for e in other.get("/api/board").json["elements"] if e["id"] == pc_tok["id"])["token"]["move"] is not None  # PCs' MOVE stays public
+
+    assert player.patch("/api/board/settings", json={"hp_bars": "everyone"}).status_code == 403
+    assert dm.patch("/api/board/settings", json={"hp_bars": "nobody"}).status_code == 400
+    assert dm.patch("/api/board/settings", json={"hp_bars": "everyone"}).json["hp_bars"] == "everyone"
+    assert hp(other, pc_tok)["max"] > 0 and hp(other, ganger_tok)["current"] == 35
+    assert next(e for e in other.get("/api/board").json["elements"] if e["id"] == ganger_tok["id"])["token"]["move"] is None
+
+    watcher.get_received()
+    _sheet(dm, ganger["id"], [{"path": "hp_current", "value": 20}])
+    els = [m["args"][0] for m in watcher.get_received() if m["name"] == "board:element"]
+    assert els and els[-1]["token"]["hp"]["current"] == 20  # live updates carry it too
+
+    dm.patch("/api/board/settings", json={"hp_bars": "owners"})
+    watcher.get_received()
+    _sheet(dm, c["id"], [{"path": "hp_current", "value": 5}])
+    els = [m["args"][0] for m in watcher.get_received() if m["name"] == "board:element"]
+    assert els and all(e["token"]["hp"] is None for e in els)

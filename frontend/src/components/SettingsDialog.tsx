@@ -74,6 +74,14 @@ export default function SettingsDialog({ me, users, characters, settings, setSet
                   </span>
                   <span>cover penalty<span className="hint"> · taken off a shot through cover (low walls, crates, cars...)</span></span>
                 </label>
+                <label className="settings-option">
+                  <select className="settings-select" value={settings.hp_bars} aria-label="Who sees health bars"
+                    onChange={(e) => save({ hp_bars: e.target.value as BoardSettings['hp_bars'] })}>
+                    <option value="owners">owners only</option>
+                    <option value="everyone">everyone</option>
+                  </select>
+                  <span>health bars<span className="hint"> · on tokens, besides you: only the token's own player (their PC, their hireling), or every player</span></span>
+                </label>
               </section>
             )}
             {error && <div className="alert alert-error">✕ {error}</div>}

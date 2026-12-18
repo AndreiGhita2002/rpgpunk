@@ -94,7 +94,7 @@ def test_tokens_snap_to_map_cells_and_ride_along(dm, player, store):
     # snapping off: tokens drop freely on maps too
     assert player.patch("/api/board/settings", json={"snap_tokens": False}).status_code == 403
     assert dm.patch("/api/board/settings", json={"snap_tokens": False}).json["snap_tokens"] is False
-    assert player.get("/api/board").json["settings"] == {"snap_tokens": False, "diagonal_sqrt2": False, "cover_penalty": 4}
+    assert player.get("/api/board").json["settings"] == {"snap_tokens": False, "diagonal_sqrt2": False, "cover_penalty": 4, "hp_bars": "owners"}
     t = player.patch(f"/api/board/elements/{tok['id']}", json={"x": 650, "y": 330}).json
     assert t["on_map"] is None and (t["x"], t["y"]) == (650, 330)
     dm.patch("/api/board/settings", json={"snap_tokens": True})
