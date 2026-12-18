@@ -1,5 +1,6 @@
 # copyrighted source material (rulebook is ~550MB; the fillable sheet is only needed for tests)
 *.pdf
+book/
 # runtime data: db.json, uploads, session secret
 data/
 # `rpgpunk pull` mirror of the live server

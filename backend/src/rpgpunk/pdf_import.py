@@ -294,21 +294,38 @@ class _PageGrid:
         return None
 
 
-def _fragments(page) -> list[tuple[float, float, str]]:
-    """Text fragments with their origin in page space."""
+def _fragments(page) -> tuple[list[tuple[float, float, str]], int | None]:
+    """Text fragments with their origin in page space, and the sheet rotation the text implies.
+
+    The sheet's text all runs left to right, so the direction of the printed baselines says how
+    the print was rotated (0 / 90 / 180 / 270, see ``_Transform``); None when it's unclear.
+    """
     out = []
+    dirs: Counter = Counter()
 
     def visit(text, cm, tm, _font, _size):
         if text and text.strip():
             x = cm[0] * tm[4] + cm[2] * tm[5] + cm[4]
             y = cm[1] * tm[4] + cm[3] * tm[5] + cm[5]
             out.append((x, y, text.strip()))
+            # baseline direction in page space
+            dx = tm[0] * cm[0] + tm[1] * cm[2]
+            dy = tm[0] * cm[1] + tm[1] * cm[3]
+            if abs(dx) > 2 * abs(dy):
+                dirs[0 if dx > 0 else 180] += 1
+            elif abs(dy) > 2 * abs(dx):
+                dirs[90 if dy > 0 else 270] += 1
 
     try:
         page.extract_text(visitor_text=visit)
     except Exception:  # a broken content stream shouldn't sink the whole import
         pass
-    return out
+    rot = None
+    if dirs:
+        rot, k = dirs.most_common(1)[0]
+        if k < 0.8 * sum(dirs.values()):
+            rot = None
+    return out, rot
 
 
 @dataclass
@@ -333,14 +350,24 @@ class _Transform:
         return self.W - ry, rx
 
 
-def _fit(frags, grid: _PageGrid, W: float, H: float, PW: float, PH: float) -> tuple[int, _Transform]:
-    """Find the rotation / scale / offset that puts the most fragments inside field boxes."""
+def _score(frags, grid: _PageGrid, t: _Transform) -> int:
+    return sum(1 for x, y, _ in frags if grid.hit(*t(x, y)) is not None)
+
+
+def _fit(
+    frags, grid: _PageGrid, W: float, H: float, PW: float, PH: float, rot_hint: int | None = None
+) -> tuple[int, _Transform]:
+    """Find the rotation / scale / offset that puts the most fragments inside field boxes.
+
+    Pages full of big text boxes (page 2) score well upside down too, so when the text direction
+    gives the rotation (``rot_hint``) only that one is tried.
+    """
 
     def score(t: _Transform) -> int:
-        return sum(1 for x, y, _ in frags if grid.hit(*t(x, y)) is not None)
+        return _score(frags, grid, t)
 
     best: tuple[int, _Transform] | None = None
-    for rot in (0, 90, 180, 270):
+    for rot in (0, 90, 180, 270) if rot_hint is None else (rot_hint,):
         RW, RH = (W, H) if rot in (0, 180) else (H, W)
         fit = min(PW / RW, PH / RH)
         for k in (0.80, 0.84, 0.88, 0.90, 0.92, 0.94, 0.96, 0.98, 1.0, 1.02):
@@ -367,29 +394,126 @@ def _fit(frags, grid: _PageGrid, W: float, H: float, PW: float, PH: float) -> tu
 
 _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
 
+# Character generators (and some players) ignore the lifepath boxes and write the lifepath as
+# "Label: answer" lines down the LIFEPATH area. Labels, lower-cased with non-letters dropped -> PDF field.
+_LIFEPATH_LABELS = {
+    **{k: "Cultural Origins" for k in ("culturalorigins", "culturalorigin", "culturalregion", "yourculturalregion",
+                                       "yourgeneralculturalregion", "generalculturalregion")},
+    "personality": "Personality",
+    "clothingstyle": "Clothing Style",
+    "hairstyle": "Hairstyle",
+    **{k: "What Value Most" for k in ("whatdoyouvaluemost", "whatyouvaluemost", "valuemost", "motivation")},
+    **{k: "Feelings About People" for k in ("howdoyoufeelaboutmostpeople", "feelingsaboutpeople",
+                                            "howdoyoufeelaboutpeople")},
+    **{k: "Who Value Most" for k in ("mostvaluedperson", "whodoyouvaluemost", "whoisthemostimportantpersoninyourlife",
+                                     "mostimportantperson")},
+    **{k: "Valued Possession" for k in ("mostvaluedpossession", "valuedpossession",
+                                        "whatisyourmostvaluedpossession")},
+    **{k: "Family Background" for k in ("familybackground", "yourfamilybackground", "originalfamilybackground",
+                                        "youroriginalfamilybackground")},
+    **{k: "Childhood Env" for k in ("childhoodenvironment", "yourchildhoodenvironment")},
+    **{k: "Family Crisis" for k in ("familycrisis", "yourfamilycrisis")},
+    **{k: "Life Goals" for k in ("lifegoals", "lifegoal", "yourlifegoals", "whatareyourlifegoals")},
+}
+_LABEL = re.compile(r"^\s*([^:?]{2,60}?)\s*[:?]\s*(.*)$", re.S)
+
+
+def _lifepath_area() -> tuple[float, float, float, float]:
+    rects = [w["rect"] for w in LAYOUT["fields"] if w["name"] in LIFEPATH_PDF.values()]
+    return (min(r[0] for r in rects) - 10, min(r[1] for r in rects) - 12,
+            max(r[2] for r in rects) + 10, max(r[3] for r in rects) + 12)
+
+
+LIFEPATH_AREA = _lifepath_area()
+LIFEPATH_PAGE = next(w["page"] for w in LAYOUT["fields"] if w["name"] == "Personality")
+
+
+def _freeform_lifepath(points: list[tuple[float, float, str]]) -> tuple[dict[str, str], set[int]]:
+    """Read "Label: answer" lines written across the LIFEPATH area (sheet coordinates).
+
+    Returns field name (or the label itself, for prompts the sheet doesn't have) -> answer, and the
+    indices of the points used. Nothing is returned unless several known labels are found, so an
+    ordinary sheet with its answers in the boxes is left to the box-by-box reading.
+    """
+    x0, y0, x1, y1 = LIFEPATH_AREA
+    inside = [i for i, (x, y, _) in enumerate(points) if x0 <= x <= x1 and y0 <= y <= y1]
+    lines: list[list[int]] = []
+    for i in sorted(inside, key=lambda i: (-points[i][1], points[i][0])):
+        if lines and abs(points[lines[-1][0]][1] - points[i][1]) <= 3:
+            lines[-1].append(i)
+        else:
+            lines.append([i])
+    entries: list[list] = []  # [label, field name or None, answer lines]
+    for line in lines:
+        line.sort(key=lambda i: points[i][0])
+        text = " ".join(points[i][2] for i in line)
+        m = _LABEL.match(text)
+        if m:
+            label = m.group(1)
+            key = re.sub(r"[^a-z]", "", label.lower())
+            words = label.split()
+            if key in _LIFEPATH_LABELS:
+                entries.append([label, _LIFEPATH_LABELS[key], [m.group(2)]])
+                continue
+            # an unknown prompt: a short Title Case label at the start of a line ("Languages:")
+            if len(words) <= 6 and all(w[0].isupper() or w[0] == "(" for w in words):
+                entries.append([label, None, [m.group(2)]])
+                continue
+        if entries:
+            entries[-1][2].append(text)
+    if sum(1 for e in entries if e[1]) < 3:
+        return {}, set()
+    out: dict[str, str] = {}
+    for label, name, parts in entries:
+        answer = " ".join(p for p in parts if p).strip()
+        if " " not in answer and len(answer) > 10:
+            answer = _CAMEL.sub(" ", answer)
+        if name is None:
+            name = " ".join(_CAMEL.sub(" ", label).split())
+        if answer:
+            out[name] = f"{out[name]}; {answer}" if out.get(name) else answer
+    return out, set(inside)
+
 
 def flat_values(reader: PdfReader) -> FormValues:
     widgets: dict[int, list[tuple[float, float, str]]] = defaultdict(list)
     shaky_widgets: set[int] = set()
     prev: _Transform | None = None
+    freeform: dict[str, str] = {}
     total = hits = 0
     for pi, page in enumerate(reader.pages[: len(LAYOUT["pages"])]):
-        frags = _fragments(page)
+        frags, rot = _fragments(page)
         if not frags:
             continue
         grid = _PageGrid(pi)
         W, H = LAYOUT["pages"][pi]["w"], LAYOUT["pages"][pi]["h"]
         box = [float(v) for v in page.mediabox]
-        n, t = _fit(frags, grid, W, H, box[2] - box[0], box[3] - box[1])
-        # a nearly empty page can't pin the transform down: reuse the previous page's
-        if prev and len(frags) < 25 and prev.W == W and prev.H == H:
+        same_print = prev is not None and prev.W == W and prev.H == H and rot in (None, prev.rot)
+        if same_print and len(frags) < 25:
+            # a nearly empty page can't pin the transform down: reuse the previous page's
             t = prev
-            n = sum(1 for x, y, _ in frags if grid.hit(*t(x, y)) is not None)
+            n = _score(frags, grid, t)
+        else:
+            n, t = _fit(frags, grid, W, H, box[2] - box[0], box[3] - box[1], rot)
+            # Pages of one print share a transform, and page 1 (lots of small boxes) pins it down
+            # far better than free text on page 2 does: keep it unless this page clearly disagrees.
+            if same_print:
+                n_prev = _score(frags, grid, prev)
+                if n_prev >= 0.9 * n:
+                    n, t = n_prev, prev
         prev = t
         total += len(frags)
         hits += n
-        for x, y, text in frags:
-            bx, by = t(x, y)
+        points = [(*t(x, y), text) for x, y, text in frags]
+        consumed: set[int] = set()
+        if pi == LIFEPATH_PAGE:
+            found, consumed = _freeform_lifepath(points)
+            freeform.update(found)
+            # those words count as read even where they fall between boxes
+            hits += sum(1 for j in consumed if grid.hit(points[j][0], points[j][1]) is None)
+        for j, (bx, by, text) in enumerate(points):
+            if j in consumed:
+                continue
             i = grid.hit(bx, by)
             if i is not None:
                 widgets[i].append((by, bx, text))
@@ -435,6 +559,7 @@ def flat_values(reader: PdfReader) -> FormValues:
         fields[name] = common[0][0]
         if len(common) > 1:  # e.g. the STAT copies in skill rows disagree
             shaky.add(name)
+    fields.update(freeform)
     totals = {lvl: widget_text[i] for lvl, i in SKILL_TOTALS.items() if i in widget_text}
     return FormValues(fields, flat=True, shaky=shaky, totals=totals)
 
