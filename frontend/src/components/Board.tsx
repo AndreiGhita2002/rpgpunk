@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { SegBar } from '../theme/primitives'
 // pdf.js is big; only load it once a PDF is actually on the board
@@ -6,9 +6,11 @@ const PdfView = lazy(() => import('./PdfView'))
 import type { AttackPreview, BoardElement, CharacterSummary, CombatRules, Me, Resource, Sheet, Stroke, User } from '../types'
 import { aimLabel, attackVerb, type Targeting } from '../combat'
 import GridMapView from '../map/GridMapView'
-import { CELL, METRES_PER_CELL, cellLabel } from '../map/grid'
+import { CELL, METRES_PER_CELL, cellLabel, edgeLine } from '../map/grid'
+import { Terrain, cellsOutline, distance, fmtSquares } from '../map/terrain'
+import { along, cutByCircle } from '../map/erase'
 
-export type Tool = 'draw' | 'ruler' | 'grab' | 'resize' | 'rotate' | 'delete'
+export type Tool = 'draw' | 'erase' | 'ruler' | 'grab' | 'resize' | 'rotate' | 'delete'
 
 /** The world is WORLD x WORLD px; element coordinates are world coordinates. */
 export const WORLD = 8000
@@ -58,6 +60,10 @@ interface Props {
   showGrid: boolean
   /** tokens dropped on a grid map land in the centre of a cell */
   snapTokens: boolean
+  /** the DM's rule: a diagonal step costs √2 squares (moving and measuring) */
+  diagonalSqrt2: boolean
+  /** the DM's rule: taken off a shot through cover */
+  coverPenalty: number
   /** a grid map to drop in the middle of the view (PLACE ON BOARD in the map maker) */
   pendingPlace: Resource | null
   onPlaced: () => void
@@ -94,6 +100,8 @@ const cellOf = ([x, y]: [number, number]): [number, number] => [Math.floor(x / C
 const cellCentre = ([c, r]: [number, number]): [number, number] => [c * CELL + CELL / 2, r * CELL + CELL / 2]
 /** Cyberpunk RED: a diagonal step costs one square, like a straight one. */
 const squaresBetween = (a: [number, number], b: [number, number]) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]))
+/** the eraser's radius on screen, px */
+const ERASER_PX = 10
 
 interface Ruler {
   a: [number, number]
@@ -175,6 +183,9 @@ const INTERACTIVE = 'button, input, select, textarea, a, video, audio, iframe, .
 export default function Board(props: Props) {
   const { me, users, characters, elements, strokes, tool, setTool, selectedId, setSelectedId, drawColor, drawWidth, characterVersion, setElements, onOpenSheet, emitPreview } = props
   const { showGrid, snapTokens, pendingPlace, onPlaced, onEditMap, rulers, emitRuler, combatRules, targeting, setTargeting, attacks } = props
+  const { diagonalSqrt2: sqrt2, coverPenalty } = props
+  // walls, doors and cover on the visible grid maps (movement range, aiming)
+  const terrain = useMemo(() => Terrain.fromBoard(elements), [elements])
   // aiming: the square under the pointer, the attacking token (when the sheet has several), and why a click failed
   const [aimCell, setAimCell] = useState<[number, number] | null>(null)
   const [aimShooterId, setAimShooterId] = useState<string | null>(null)
@@ -190,6 +201,11 @@ export default function Board(props: Props) {
   const [cellGhost, setCellGhost] = useState<{ x: number; y: number } | null>(null)
   // while dragging a token with a sheet: how far it can move from where it started (a guide, never a limit)
   const [moveRange, setMoveRange] = useState<{ c: number; r: number; n: number } | null>(null)
+  const moveCells = useMemo(() => (moveRange ? terrain.reach([moveRange.c, moveRange.r], moveRange.n, sqrt2) : null), [moveRange, terrain, sqrt2])
+  // the eraser: what's left of the strokes it has touched so far (sent when it's lifted), and where it is
+  const [rubbed, setRubbed] = useState<Record<string, [number, number][][]> | null>(null)
+  const [eraserAt, setEraserAt] = useState<[number, number] | null>(null)
+  const lastRub = useRef<[number, number] | null>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
   const [view, setViewState] = useState<View>(loadView)
   const viewRef = useRef(view)
@@ -314,6 +330,7 @@ export default function Board(props: Props) {
       if (e.repeat) return
       const k = e.key.toLowerCase()
       if (k === 'd') toggle('draw')
+      else if (k === 'e') toggle('erase')
       else if (k === 'm') toggle('ruler')
       else if ((k === 'x' || e.key === 'Delete' || e.key === 'Backspace') && selected) api.deleteElement(selected.id)
       else if (k === 'x') toggle('delete')
@@ -395,6 +412,73 @@ export default function Board(props: Props) {
     setDrawing(null)
     await api.addStroke(pts, drawWidth, isDm ? drawColor : undefined)
     // the stroke arrives back over the socket
+  }
+
+  // ---- the eraser (everyone: your own drawings; the DM: anyone's): rubs out what it passes over
+  const rubbedRef = useRef(rubbed)
+  rubbedRef.current = rubbed
+  const strokeBoxes = useMemo(() => new Map(strokes.map((s) => {
+    const xs = s.points.map((p) => p[0]), ys = s.points.map((p) => p[1])
+    return [s.id, [Math.min(...xs) - s.width, Math.min(...ys) - s.width, Math.max(...xs) + s.width, Math.max(...ys) + s.width]]
+  })), [strokes])
+  const rubAt = (from: [number, number], to: [number, number]) => {
+    const r = ERASER_PX / viewRef.current.zoom
+    const centres = along(from, to, r / 2)
+    const x0 = Math.min(from[0], to[0]) - r, y0 = Math.min(from[1], to[1]) - r
+    const x1 = Math.max(from[0], to[0]) + r, y1 = Math.max(from[1], to[1]) + r
+    setRubbed((prev) => {
+      const next = { ...(prev ?? {}) }
+      for (const s of strokes) {
+        const box = strokeBoxes.get(s.id)
+        if ((!isDm && s.user_id !== me.id) || !box || box[0] > x1 || box[2] < x0 || box[1] > y1 || box[3] < y0) continue
+        let pieces = next[s.id] ?? [s.points]
+        let changed = false
+        for (const [cx, cy] of centres) {
+          const out: [number, number][][] = []
+          for (const pc of pieces) {
+            const cut = cutByCircle(pc, cx, cy, r + s.width / 2)
+            if (cut) changed = true
+            out.push(...(cut ?? [pc]))
+          }
+          pieces = out
+        }
+        if (changed) next[s.id] = pieces
+      }
+      return next
+    })
+  }
+  const onRubDown = (e: React.PointerEvent) => {
+    if (tool !== 'erase' || e.button !== 0 || spaceHeld) return
+    e.stopPropagation()
+    ;(e.target as Element).setPointerCapture(e.pointerId)
+    const p = toWorld(e)
+    lastRub.current = p
+    setRubbed({})
+    rubAt(p, p)
+  }
+  const onRubMove = (e: React.PointerEvent) => {
+    const p = toWorld(e)
+    setEraserAt(p)
+    if (!lastRub.current) return
+    rubAt(lastRub.current, p)
+    lastRub.current = p
+  }
+  const onRubUp = () => {
+    if (!lastRub.current) return
+    lastRub.current = null
+    const done = Object.entries(rubbedRef.current ?? {})
+    const round = (pc: [number, number][]) => pc.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10] as [number, number])
+    // the pieces come back over the socket; until then they're drawn from here
+    Promise.all(done.map(([id, pieces]) => api.rubOut(id, pieces.map(round)).catch(() => undefined)))
+      .finally(() => setRubbed(null))
+  }
+
+  // ---- doors (DM): click one on a grid map to open or close it (no tool in hand)
+  const toggleDoor = (el: BoardElement, key: string) => {
+    const open = new Set(el.open_doors ?? [])
+    if (open.has(key)) open.delete(key)
+    else open.add(key)
+    api.updateElement(el.id, { open_doors: [...open] })
   }
 
   // ---- ruler (everyone): drag from one tile to another; a click without a drag clears it
@@ -652,7 +736,12 @@ export default function Board(props: Props) {
   const blast = (c: [number, number], r = combatRules.blast_radius) => ({
     left: (c[0] - r) * CELL, top: (c[1] - r) * CELL, width: (2 * r + 1) * CELL, height: (2 * r + 1) * CELL,
   })
-  const aimInfo = targeting && shooterCell && aimCell ? aimLabel(combatRules, targeting.type, squaresBetween(shooterCell, aimCell)) : null
+  const aimInfo = targeting && shooterCell && aimCell
+    ? aimLabel(combatRules, targeting.type, {
+      squares: distance(shooterCell, aimCell, sqrt2), reach: squaresBetween(shooterCell, aimCell),
+      sight: terrain.lineOfFire(shooterCell, aimCell), coverPenalty,
+    })
+    : null
 
   return (
     <div
@@ -678,12 +767,15 @@ export default function Board(props: Props) {
       >
         {/* where a dragged map will land (under the map, which goes see-through while moving) */}
         {mapGhost && <div className="map-ghost" style={{ left: mapGhost.x, top: mapGhost.y, width: mapGhost.w, height: mapGhost.h, zIndex: mapGhost.z }} />}
-        {/* MOVE squares from the start cell; a diagonal step costs one, so it's a square */}
-        {moveRange && (
-          <div className="move-range" style={{
-            left: (moveRange.c - moveRange.n) * CELL, top: (moveRange.r - moveRange.n) * CELL,
-            width: (2 * moveRange.n + 1) * CELL, height: (2 * moveRange.n + 1) * CELL,
-          }} />
+        {/* MOVE squares from the start cell, going round walls, closed doors and furniture */}
+        {moveCells && (
+          <svg className="move-range" width={WORLD} height={WORLD}>
+            <path className="move-range-fill" d={[...moveCells].map((k) => {
+              const [c, r] = k.split(',').map(Number)
+              return `M${c * CELL} ${r * CELL}h${CELL}v${CELL}h${-CELL}z`
+            }).join('')} />
+            <path className="move-range-edge" d={cellsOutline(moveCells)} fill="none" strokeLinecap="square" />
+          </svg>
         )}
         {/* blast areas: attacks waiting to be confirmed, and your own aim with an explosive */}
         {attacks.filter((a) => a.area).map((a) => (
@@ -750,12 +842,17 @@ export default function Board(props: Props) {
           className="board-strokes"
           width={WORLD}
           height={WORLD}
-          style={{ pointerEvents: tool === 'draw' && !spaceHeld ? 'all' : 'none' }}
-          onPointerDown={onDrawDown}
-          onPointerMove={onDrawMove}
-          onPointerUp={onDrawUp}
+          style={{ pointerEvents: (tool === 'draw' || tool === 'erase') && !spaceHeld ? 'all' : 'none' }}
+          onPointerDown={(e) => (tool === 'erase' ? onRubDown(e) : onDrawDown(e))}
+          onPointerMove={(e) => (tool === 'erase' ? onRubMove(e) : onDrawMove(e))}
+          onPointerUp={() => (tool === 'erase' ? onRubUp() : onDrawUp())}
+          onPointerCancel={() => (tool === 'erase' ? onRubUp() : onDrawUp())}
+          onPointerLeave={() => setEraserAt(null)}
         >
-          {strokes.map((s) => (
+          {strokes.map((s) => rubbed?.[s.id] ? rubbed[s.id].map((pc, i) => (
+            <path key={`${s.id}:${i}`} d={path(pc)} stroke={s.color} strokeWidth={s.width} fill="none" strokeLinecap="round" strokeLinejoin="round"
+              style={{ pointerEvents: 'none' }} />
+          )) : (
             <path
               key={s.id}
               d={path(s.points)}
@@ -768,10 +865,30 @@ export default function Board(props: Props) {
               onClick={() => onStrokeClick(s)}
             />
           ))}
+          {tool === 'erase' && eraserAt && (
+            <circle className="eraser-cursor" cx={eraserAt[0]} cy={eraserAt[1]} r={ERASER_PX / view.zoom} strokeWidth={1.5 / view.zoom} />
+          )}
           {drawing && (
             <path d={path(drawing)} stroke={isDm ? drawColor : me.color} strokeWidth={drawWidth} fill="none" strokeLinecap="round" strokeLinejoin="round" />
           )}
         </svg>
+
+        {/* doors on grid maps: the DM opens and closes them with no tool in hand */}
+        {isDm && !tool && !targeting && (
+          <svg className="board-doors" width={WORLD} height={WORLD}>
+            {elements.filter(isGridMap).flatMap((el) => Object.entries(el.resource!.grid!.edges).filter(([, kind]) => kind === 'door').map(([key]) => {
+              const [x1, y1, x2, y2] = edgeLine(key)
+              const open = !!el.open_doors?.includes(key)
+              return (
+                <line key={`${el.id}:${key}`} className={`door-hit ${open ? 'is-open' : ''}`} x1={el.x + x1} y1={el.y + y1} x2={el.x + x2} y2={el.y + y2}
+                  strokeWidth={10 / view.zoom}
+                  onPointerDown={(e) => { if (e.button !== 0 || spaceHeld) return; e.stopPropagation(); e.preventDefault(); toggleDoor(el, key) }}>
+                  <title>{open ? 'open: click to close the door' : 'closed: click to open the door'}</title>
+                </line>
+              )
+            }))}
+          </svg>
+        )}
 
         {/* The ruler sits on top of everything and only catches the pointer while it's in hand. */}
         <svg
@@ -785,12 +902,12 @@ export default function Board(props: Props) {
           onPointerCancel={onRulerUp}
         >
           {Object.entries(rulers).filter(([uid]) => uid !== me.id).map(([uid, r]) => (
-            <RulerMark key={uid} ruler={{ ...r, live: false }} elements={elements} zoom={view.zoom}
+            <RulerMark sqrt2={sqrt2} key={uid} ruler={{ ...r, live: false }} elements={elements} zoom={view.zoom}
               color={userColor(uid)} name={users.find((u) => u.id === uid)?.name || (users.find((u) => u.id === uid)?.is_dm ? 'DM' : '?')} />
           ))}
-          {ruler && <RulerMark ruler={ruler} elements={elements} zoom={view.zoom} />}
+          {ruler && <RulerMark sqrt2={sqrt2} ruler={ruler} elements={elements} zoom={view.zoom} />}
           {attacks.map((a) => (
-            <RulerMark key={`atk-${a.user_id}`} ruler={{ a: a.from_cell, b: a.target.cell, live: false }} elements={elements} zoom={view.zoom}
+            <RulerMark sqrt2={sqrt2} key={`atk-${a.user_id}`} ruler={{ a: a.from_cell, b: a.target.cell, live: false }} elements={elements} zoom={view.zoom}
               color={a.user_color} name={a.handle} extra={a.can_fire ? `${a.dv != null ? `DV ${a.dv} · ` : ''}${Math.round(a.chance * 100)}%` : a.reason} attack />
           ))}
         </svg>
@@ -804,7 +921,7 @@ export default function Board(props: Props) {
               <rect key={t.id} className="aim-pick" x={t.x} y={t.y} width={t.w} height={t.h} strokeWidth={2 / view.zoom} />
             ))}
             {shooterCell && aimCell && (
-              <RulerMark ruler={{ a: shooterCell, b: aimCell, live: true }} elements={elements} zoom={view.zoom}
+              <RulerMark sqrt2={sqrt2} ruler={{ a: shooterCell, b: aimCell, live: true }} elements={elements} zoom={view.zoom}
                 extra={aimInfo?.text} bad={!aimInfo?.ok} attack />
             )}
           </svg>
@@ -837,8 +954,10 @@ export default function Board(props: Props) {
 }
 
 /** A measurement: both tiles outlined, a line between their centres, and the distance. */
-function RulerMark({ ruler, elements, zoom, color, name, extra, bad, attack }: {
+function RulerMark({ ruler, elements, zoom, sqrt2, color, name, extra, bad, attack }: {
   ruler: Ruler
+  /** a diagonal step costs √2 squares */
+  sqrt2: boolean
   elements: BoardElement[]
   zoom: number
   /** someone else's ruler: their colour and name */
@@ -853,12 +972,12 @@ function RulerMark({ ruler, elements, zoom, color, name, extra, bad, attack }: {
 }) {
   const { a, b } = ruler
   const [ax, ay] = cellCentre(a), [bx, by] = cellCentre(b)
-  const n = squaresBetween(a, b)
+  const n = distance(a, b, sqrt2)
   // name the tiles when both are on the same grid map
   const ma = mapCellAt(elements, ax, ay), mb = mapCellAt(elements, bx, by)
   const tiles = ma && mb && ma.el.id === mb.el.id ? `${cellLabel(ma.c, ma.r)} → ${cellLabel(mb.c, mb.r)}` : ''
   const k = 1 / zoom // keep strokes and text the same size on screen
-  const label = `${name ? `${name}: ` : ''}${n} sq · ${n * METRES_PER_CELL} m${extra ? ` · ${extra}` : ''}`
+  const label = `${name ? `${name}: ` : ''}${fmtSquares(n)} sq · ${fmtSquares(n * METRES_PER_CELL)} m${extra ? ` · ${extra}` : ''}`
   // the label sits past the end tile, on the side away from the start
   const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1
   const lx = bx + (dx / len) * (CELL * 0.6 + 6 * k), ly = by + (dy / len) * (CELL * 0.6 + 6 * k)
@@ -866,7 +985,7 @@ function RulerMark({ ruler, elements, zoom, color, name, extra, bad, attack }: {
   return (
     <g className={`ruler ${ruler.live ? 'is-live' : ''} ${name ? 'ruler-other' : 'ruler-mine'} ${attack ? 'ruler-attack' : ''} ${bad ? 'is-bad' : ''}`}
       style={color ? ({ '--ruler': color } as React.CSSProperties) : undefined} role="img" aria-label={`Distance: ${label}${tiles ? `, ${tiles}` : ''}`}>
-      <title>{`${label}${tiles ? ` · ${tiles}` : ''} (a diagonal step counts as one square)`}</title>
+      <title>{`${label}${tiles ? ` · ${tiles}` : ''} (a diagonal step counts as ${sqrt2 ? '√2 squares' : 'one square'})`}</title>
       {[a, b].map(([c, r], i) => (
         <rect key={i} className="ruler-cell" x={c * CELL} y={r * CELL} width={CELL} height={CELL} strokeWidth={2 * k} />
       ))}
@@ -986,7 +1105,7 @@ function ElementContent({ el, isDm, tokenColor, tokenName, where, version, onPag
   }
   const r = el.resource
   if (!r) return <div className="element-missing">missing resource</div>
-  if (r.type === 'gridmap' && r.grid) return <GridMapView map={r.grid} className="board-gridmap" />
+  if (r.type === 'gridmap' && r.grid) return <GridMapView map={r.grid} className="board-gridmap" openDoors={el.open_doors} />
   if (r.map) {
     return (
       <div className="map-frame">

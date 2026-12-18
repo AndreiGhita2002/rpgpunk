@@ -42,7 +42,7 @@ export default function CharacterCreate({ me, rules, onDone, onLogout }: {
   const [error, setError] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
 
-  // the DM can hand us a finished sheet meanwhile (CREW & TOKENS): then it's straight to the board
+  // the DM can hand us a finished sheet meanwhile (SETTINGS): then it's straight to the board
   useSocket({ 'users:changed': (u: { id?: string }) => u?.id === me.id && onDone() }, () => {})
 
   useEffect(() => {

@@ -86,7 +86,7 @@ export default function ImportDialog({ sheet, title, users = [], characters = []
               <label className="import-player">
                 <span>for player</span>
                 <select value={playerId} onChange={(e) => setPlayerId(e.target.value)}>
-                  <option value="">— nobody yet (hand it out from CREW) —</option>
+                  <option value="">— nobody yet (hand it out in SETTINGS) —</option>
                   {players.map((u) => {
                     const has = characters.find((c) => c.id === u.character_id)
                     return (

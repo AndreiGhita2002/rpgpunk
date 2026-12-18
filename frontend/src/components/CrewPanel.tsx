@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import type { CharacterSummary, Me, Sheet, User } from '../types'
-import { DoubleFrame, PRESET_COLORS } from '../theme/primitives'
+import { PRESET_COLORS } from '../theme/primitives'
 import ImportDialog from './ImportDialog'
 
 function lastSeen(u: User, me: Me) {
@@ -66,14 +66,13 @@ function ColorField({ u, onSave }: { u: User; onSave: (color: string) => Promise
 }
 
 /**
- * DM only: the crew (rename / recolour them, hand players a sheet), their access tokens, re-issue and new tokens. Tokens are stored hashed, so a
- * token is only visible right after it was created or re-issued (in this dialog, until closed).
+ * DM only (in SETTINGS): the crew (rename / recolour them, hand players a sheet), their access tokens, re-issue and new tokens. Tokens are
+ * stored hashed, so a token is only visible right after it was created or re-issued (until the dialog closes).
  */
-export default function CrewDialog({ me, users, characters, onClose }: {
+export default function CrewPanel({ me, users, characters }: {
   me: Me
   users: User[]
   characters: CharacterSummary[]
-  onClose: () => void
 }) {
   const [issued, setIssued] = useState<Record<string, string>>({})
   const [shown, setShown] = useState<Record<string, boolean>>({})
@@ -129,15 +128,7 @@ export default function CrewDialog({ me, users, characters, onClose }: {
 
   return (
     <>
-    <div className="modal-backdrop" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()}>
-        <DoubleFrame
-          className="crew-dialog"
-          accent="var(--yellow)"
-          title="CREW & ACCESS TOKENS"
-          right={<button className="frame-close" onClick={onClose} aria-label="Close">✕</button>}
-        >
-          <div className="crew-body" role="dialog" aria-label="Crew and access tokens">
+          <div className="crew-body" role="group" aria-label="Crew and access tokens">
             <div className="crew-row crew-head"><span>HANDLE</span><span>SHEET</span><span>TOKEN</span><span>LAST SEEN</span><span /></div>
             {users.map((u) => (
               <div key={u.id} className={`crew-entry ${open === u.id ? 'open' : ''}`}>
@@ -212,9 +203,6 @@ export default function CrewDialog({ me, users, characters, onClose }: {
               <button className="link-btn" onClick={() => create(true)}>+ DM token</button>
             </div>
           </div>
-        </DoubleFrame>
-      </div>
-    </div>
     {importFor && (
       <ImportDialog sheet={importFor.sheet} title={`NEW SHEET FOR ${(importFor.user.name || 'this player').toUpperCase()}`}
         onDone={(s) => {

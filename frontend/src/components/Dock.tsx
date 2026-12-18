@@ -51,7 +51,7 @@ const KIND: Record<string, [string, string]> = {
 }
 
 const DM_TOOLS: [Tool, string, string, string][] = [
-  ['draw', '✎', 'D', 'Draw'], ['ruler', '⟷', 'M', 'Ruler: drag tile to tile'], ['grab', '✥', 'G', 'Grab / move'], ['resize', '⤡', 'R', 'Resize (shift keeps the shape)'],
+  ['draw', '✎', 'D', 'Draw'], ['erase', '◌', 'E', 'Eraser: rub out drawings'], ['ruler', '⟷', 'M', 'Ruler: drag tile to tile'], ['grab', '✥', 'G', 'Grab / move'], ['resize', '⤡', 'R', 'Resize (shift keeps the shape)'],
   ['rotate', '⟳', 'T', 'Rotate (shift snaps 15°)'], ['delete', '⌫', 'X', 'Delete from board'],
 ]
 
@@ -97,7 +97,7 @@ function PlayerDock(p: Props) {
     <nav className="dock dock-player" aria-label="Board tools" style={{ '--own': p.me.color } as React.CSSProperties}>
       <ToolButton t="draw" glyph="✎" keyName="D" label="Draw" tool={p.tool} setTool={p.setTool} />
       <ToolButton t="ruler" glyph="⟷" keyName="M" label="Ruler: drag tile to tile" tool={p.tool} setTool={p.setTool} />
-      <ToolButton t="delete" glyph="⌫" keyName="X" label="Erase your strokes" tool={p.tool} setTool={p.setTool} />
+      <ToolButton t="erase" glyph="◌" keyName="E" label="Eraser: rub out your drawings" tool={p.tool} setTool={p.setTool} />
       <span className="dock-swatch-own" style={{ background: p.me.color }} title="your ink is your colour" />
       <StrokeTools p={p} />
     </nav>
@@ -175,7 +175,7 @@ function DmDock(p: Props) {
                 onDragStart={(e) => e.dataTransfer.setData(TOKEN_MIME, JSON.stringify({ kind: 'pc', user_id: u.id }))} />
             )
           })}
-          {tab === 'PCS' && !players.length && <span className="hint dock-empty">no players yet — add them from CREW &amp; TOKENS</span>}
+          {tab === 'PCS' && !players.length && <span className="hint dock-empty">no players yet — add them in SETTINGS</span>}
           {tab === 'NPCS' && (
             <>
               <Thumb kind="☠ ENEMY" color="var(--magenta)" name="token" title="enemy token: drag onto the board"

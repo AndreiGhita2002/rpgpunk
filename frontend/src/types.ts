@@ -93,6 +93,9 @@ export interface AttackPreview {
   target: { element_id: string | null; cell: [number, number]; name: string }
   squares: number
   metres: number
+  /** the shot goes through cover: cover_penalty is already in base */
+  cover: boolean
+  cover_penalty: number
   dv: number | null
   defence: string
   skill: string
@@ -254,11 +257,18 @@ export interface BoardElement {
   page?: number
   /** tokens: the grid map cell they belong to (map_id is the map's element id); null = free */
   on_map?: { map_id: string; c: number; r: number } | null
+  /** grid maps: the door edges ("h:c:r" / "v:c:r") the DM has opened; the rest are closed */
+  open_doors?: string[]
 }
 
+/** The DM's table rules; they apply to everyone. */
 export interface BoardSettings {
   /** tokens dropped on a grid map snap to the centre of a cell */
   snap_tokens: boolean
+  /** a diagonal step costs √2 squares (moving and measuring range), not 1 */
+  diagonal_sqrt2: boolean
+  /** taken off a shot through cover (0-10) */
+  cover_penalty: number
 }
 
 export interface Stroke {

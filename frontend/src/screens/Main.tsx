@@ -6,7 +6,7 @@ import Board, { type BoardPreview, type SharedRuler, type Tool } from '../compon
 import Dock from '../components/Dock'
 import SheetDrawer from '../components/SheetDrawer'
 import LogDrawer from '../components/LogDrawer'
-import CrewDialog from '../components/CrewDialog'
+import SettingsDialog from '../components/SettingsDialog'
 import ImportDialog from '../components/ImportDialog'
 import { DoubleFrame, Wordmark } from '../theme/primitives'
 import { ProfileForm } from './ProfileSetup'
@@ -45,7 +45,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   const [importOpen, setImportOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [sheetId, setSheetId] = useState<string | null>(me.character_id)
-  const [settings, setSettings] = useState<BoardSettings>({ snap_tokens: true })
+  const [settings, setSettings] = useState<BoardSettings>({ snap_tokens: true, diagonal_sqrt2: false, cover_penalty: 4 })
   const [tokenPresets, setTokenPresets] = useState<TokenPreset[]>([])
   // everyone else's rulers, live over the socket
   const [rulers, setRulers] = useState<Record<string, SharedRuler>>({})
@@ -159,7 +159,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   )
 
   // Tools can't stay on a DM-only tool if DM rights are removed mid-session.
-  const effectiveTool: Tool | null = me.is_dm || tool === 'draw' || tool === 'ruler' || tool === 'delete' ? tool : null
+  const effectiveTool: Tool | null = me.is_dm || tool === 'draw' || tool === 'erase' || tool === 'ruler' || tool === 'delete' ? tool : null
 
   const openSheet = (id: string) => {
     setSheetId(id)
@@ -201,18 +201,11 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
           <button className="topbar-me" onClick={() => setProfileOpen(true)} style={{ color: me.color }}>◈ {me.name}</button>
           {me.is_dm && (
             <>
-              <label className={`topbar-toggle ${showGrid ? 'on' : ''}`} title="show the board grid (snapping applies either way)">
-                <input type="checkbox" checked={showGrid} onChange={(e) => setShowGrid(e.target.checked)} /> board grid
-              </label>
-              <label className={`topbar-toggle ${settings.snap_tokens ? 'on' : ''}`} title="tokens dropped on a map land in the centre of a cell (for everyone)">
-                <input type="checkbox" checked={settings.snap_tokens}
-                  onChange={(e) => api.boardSettings({ snap_tokens: e.target.checked }).then(setSettings)} /> snap tokens to map
-              </label>
               <button className="mapmaker-btn" onClick={() => setMapMaker({ id: null })}>MAP MAKER</button>
               <button className="import-pc-btn" onClick={() => setImportOpen(true)}>IMPORT PC</button>
-              <button className="crew-btn" onClick={() => setAdminOpen(true)}>CREW &amp; TOKENS</button>
             </>
           )}
+          <button className="crew-btn settings-btn" onClick={() => setAdminOpen(true)}>SETTINGS</button>
           <button className="link-btn" onClick={onLogout}>log out</button>
         </div>
       </header>
@@ -254,6 +247,8 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
             emitRuler={(r) => emit('board:ruler', r)}
             showGrid={showGrid}
             snapTokens={settings.snap_tokens}
+            diagonalSqrt2={settings.diagonal_sqrt2}
+            coverPenalty={settings.cover_penalty}
             pendingPlace={pendingPlace}
             onPlaced={() => setPendingPlace(null)}
             onEditMap={(id) => setMapMaker({ id })}
@@ -301,8 +296,9 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
         <ImportDialog users={users} characters={characters} onClose={() => setImportOpen(false)}
           onDone={(c) => { setSheetId(c.id); setSheetOpen(true) }} />
       )}
-      {adminOpen && me.is_dm && (
-        <CrewDialog me={me} users={users} characters={characters} onClose={() => setAdminOpen(false)} />
+      {adminOpen && (
+        <SettingsDialog me={me} users={users} characters={characters} settings={settings} setSettings={setSettings}
+          showGrid={showGrid} setShowGrid={setShowGrid} onClose={() => setAdminOpen(false)} />
       )}
       {profileOpen && (
         <div className="modal-backdrop" onClick={() => setProfileOpen(false)}>

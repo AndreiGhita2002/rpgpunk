@@ -156,7 +156,17 @@ html, body, #root { margin: 0; height: 100%; }
 .gridmap-edit { pointer-events: auto; min-height: 0; padding: 0 6px; line-height: 14px; font-size: inherit; }
 .map-ghost, .cell-ghost { position: absolute; pointer-events: none; box-sizing: border-box; }
 .cell-ghost { z-index: 99997; }
-.move-range { position: absolute; z-index: 99996; pointer-events: none; box-sizing: border-box; }
+.move-range { position: absolute; left: 0; top: 0; z-index: 99996; pointer-events: none; }
+.board-doors { position: absolute; left: 0; top: 0; z-index: 99999; pointer-events: none; }
+.board-doors .door-hit { pointer-events: stroke; cursor: pointer; }
+.eraser-cursor { pointer-events: none; }
+.settings-dialog { width: min(860px, 96vw); max-height: 90vh; overflow: auto; }
+.settings-body { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; }
+.settings-tabs { display: flex; gap: 6px; }
+.settings-section { display: flex; flex-direction: column; gap: 8px; }
+.settings-option { display: flex; gap: 10px; align-items: baseline; }
+.settings-number input { width: 3.5em; }
+.settings-section .crew-body { padding: 0; }
 /* combat: blast areas, the aiming overlay, its banner, and the shared attack popups */
 .aoe-range { position: absolute; z-index: 99996; pointer-events: none; box-sizing: border-box; }
 .board-aim { position: absolute; left: 0; top: 0; z-index: 100001; user-select: none; -webkit-user-select: none; }

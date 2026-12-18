@@ -98,12 +98,14 @@ export const api = {
   createTokenPreset: (fields: Omit<TokenPreset, 'id'>) => post<TokenPreset>('/api/board/token-presets', fields),
   editTokenPreset: (id: string, fields: Partial<Omit<TokenPreset, 'id'>>) => patch<TokenPreset>(`/api/board/token-presets/${id}`, fields),
   deleteTokenPreset: (id: string) => del(`/api/board/token-presets/${id}`),
-  updateElement: (id: string, fields: Partial<Pick<BoardElement, 'x' | 'y' | 'w' | 'h' | 'rotation' | 'page' | 'hidden'>> & { z?: number | 'top' | 'bottom' | 'up' | 'down' }) =>
+  updateElement: (id: string, fields: Partial<Pick<BoardElement, 'x' | 'y' | 'w' | 'h' | 'rotation' | 'page' | 'hidden' | 'open_doors'>> & { z?: number | 'top' | 'bottom' | 'up' | 'down' }) =>
     patch<BoardElement>(`/api/board/elements/${id}`, fields),
   deleteElement: (id: string) => del(`/api/board/elements/${id}`),
   addStroke: (points: [number, number][], width: number, color?: string) =>
     post<Stroke>('/api/board/strokes', { points, width, color }),
   deleteStroke: (id: string) => del(`/api/board/strokes/${id}`),
+  /** the eraser: replace a stroke with what's left of it */
+  rubOut: (id: string, pieces: [number, number][][]) => post<Stroke[]>(`/api/board/strokes/${id}/pieces`, { pieces }),
   clearStrokes: () => del('/api/board/strokes'),
   clearMyStrokes: () => del('/api/board/strokes?mine=1'),
 

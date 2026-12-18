@@ -22,7 +22,9 @@ Other CLI commands: `uv run rpgpunk users`, `uv run rpgpunk reissue <name-or-id>
 `RPGPUNK_DM_TOKEN` in a git-ignored `.remote.env`, then `uv run rpgpunk remote dm/db/characters` (any GET under
 `/api`; `dm/db[/<collection>[/<id>]]` is the raw store, minus token hashes), or `make pull` to mirror db.json +
 uploads into `data-remote/` and `make remote-backend` to run it on :5051 (the DM token works there too).
-The DM can also add players and reissue tokens from **CREW & TOKENS** in the top bar, rename anyone (click
+**SETTINGS** in the top bar (everyone) has CLIENT OPTIONS (this browser's own: the board grid) and, for the DM, DM OPTIONS:
+the table's rules (`PATCH /api/board/settings`: `snap_tokens`, `diagonal_sqrt2`, `cover_penalty`) and the crew.
+There the DM can also add players and reissue tokens, rename anyone (click
 their handle), and hand a player a sheet from the SHEET column, or **+ new ⇪** for one without a finished
 sheet: a blank sheet straight into the PDF / JSON import, which becomes theirs once the import succeeds.
 
@@ -68,8 +70,14 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   (or the DM assigns one), once — `pc_token_placed` on the user stops a deleted token coming back. The DM's
   dock has a PCS tab (every player's token, whether it's on the board, plus PC sheet cards); a player has one
   token, so placing theirs again moves it. Players can drag their own token (PATCH `x`/`y` only), nothing else.
-  While a token with a sheet is dragged, a light-blue square shows its range: MOVE (less the armour penalty, sent as
-  `token.move`) squares from where the drag started, a diagonal step counting as one. It's a guide, never a limit.
+  While a token with a sheet is dragged, a light-blue area shows its range: MOVE (less the armour penalty, sent as
+  `token.move`) squares from where the drag started, going round walls, closed doors and furniture on grid maps
+  (`map/terrain.ts`); a diagonal step costs one square, or √2 with the DM's `diagonal_sqrt2`. A guide, never a limit.
+- **Walls and cover** (`terrain.py`, mirrored in `map/terrain.ts`): grid map edges on the board stop movement
+  (all but open doors) and shots (walls and closed doors). Windows and fences let shots through; low cover and
+  props other than stairs give a shot across them `cover_penalty` (default 4; cover right by the shooter doesn't
+  count). The DM opens and closes doors by clicking them on the board with no tool in hand (`open_doors` on the
+  placed map). Walls also shelter tokens from a blast.
 - **Combat** (`combat.py` rules, `api/combat.py`): each weapon row resolves to a book weapon type by its name
   (`derived.weapon_types`; an explicit `type` on the row wins, for custom weapons later). Its sheet card gets
   ⌖ SHOOT / STRIKE / THROW: pick the attacker's token (if the sheet has several), then a target token or square,
@@ -80,17 +88,18 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   entry (`POST /api/combat/<log_id>/undo`) puts HP, armour and ammo back relative to now. Ranged: REF 8+ targets
   defend with the higher of the DV and a dodge (DEX + Evasion + 1d10). Melee: adjacent only, opposed by Evasion,
   half armour. Grenades and launchers hit everyone in the blast; flashbang / teargas / poison / sleep make each
-  target roll Resist Torture/Drugs. Not modelled: cover, walls, shotgun shells, suppressive fire, where a miss lands.
+  target roll Resist Torture/Drugs. Not modelled: shotgun shells, suppressive fire, where a miss lands.
   Any sheet can become a token (`token: {kind: "sheet", character_id}`) from the ⇲ button on the sheet:
   same square, magenta for NPCs, several per sheet allowed; players don't get NPC tokens' HP. A sheet
   that is a player's current character makes their PC token instead.
-  Selecting a PC token gives the DM a sheet picker: it sets the player's `character_id` (as CREW & TOKENS
+  Selecting a PC token gives the DM a sheet picker: it sets the player's `character_id` (as SETTINGS
   does), and the old sheet stays. A sheet is one player's character at a time: giving it to someone else
   (after a confirm) sends its previous player back to character creation. Sheets are only ever deleted from the sheet drawer's explicit delete; the
   DM sees every PC sheet under PCS, including characters still in creation (marked DRAFT, not placeable).
   `hidden` elements go to the DM only; un-hiding one reaches players as if just placed. `z: "up"|"down"`
   moves one place and renumbers the stack. Keys (board or dock focused, never while typing): D draw,
-  M ruler (everyone; drag tile to tile for squares and metres, a diagonal step is one square; everyone
+  E eraser (everyone: rubs out the bits of drawings it passes over, your own or, for the DM, anyone's;
+  `POST /api/board/strokes/<id>/pieces` replaces a stroke with what's left), M ruler (everyone; drag tile to tile for squares and metres, a diagonal step is one square or √2; everyone
   sees it live in your colour, relayed over the socket as ``board:ruler`` and never stored), G grab, R resize (Shift keeps the shape), T rotate, X delete tool / delete selection, ] [ forward/back
   (Shift: to front/back), H hide, Esc deselect then drop the tool.
 - **Grid maps / map maker** (DM only; `api/maps.py`, `screens/MapMaker.tsx`, `map/`): MAP MAKER in the DM top bar opens a
@@ -126,13 +135,13 @@ Everything has a class to hook into:
 | main layout | `.screen-main > .topbar, .main-area > .board-wrap > .board, .dock` |
 | left drawer (sheet) | `.drawer-left.sheet-drawer` → `.sheet-chips`, `.sheet-panel.sheet-editing` → `.sp-head`, `.sp-vitals`, `.sp-tabs`, `.sp-body.sp-tab-{stats,cyber,gear,bio,notes}`, `.sp-editlog` / `.sp-footer` |
 | right drawer (log) | `.drawer-right.log-drawer` → `.log-entry.log-{chat,roll}`, `.log-hidden`, `.roll-crit.crit-{success,failure}` |
-| board | `.board.board-tool-{none,draw,ruler,grab,resize,rotate,delete}` (+ `.board-editing`, `.board-space`, `.board-panning`) → `.board-world` (`--inv` = 1/zoom), `.board-element-{map,image,gif,pdf,sheet,token-pc,token-enemy}.is-hidden.is-selected > .element-body`, `.hidden-tag`, `.resize-handle-{nw,ne,sw,se}`, `.map-frame > .map-head`, `.sheet-card > .sc-head, .sc-body`, `.board-strokes`, `.board-ruler > .ruler > .ruler-cell, .ruler-line, .ruler-end, .ruler-label > .ruler-tiles`; screen-space `.board-toolbar`, `.board-zoom` |
+| board | `.board.board-tool-{none,draw,erase,ruler,grab,resize,rotate,delete}` (+ `.board-editing`, `.board-space`, `.board-panning`) → `.board-world` (`--inv` = 1/zoom), `.board-element-{map,image,gif,pdf,sheet,token-pc,token-enemy}.is-hidden.is-selected > .element-body`, `.hidden-tag`, `.resize-handle-{nw,ne,sw,se}`, `.map-frame > .map-head`, `.sheet-card > .sc-head, .sc-body`, `.board-strokes` (`.eraser-cursor`), `.board-doors > .door-hit.is-open`, `.board-ruler > .ruler > .ruler-cell, .ruler-line, .ruler-end, .ruler-label > .ruler-tiles`; screen-space `.board-toolbar`, `.board-zoom` |
 | dock | `.dock.dock-dm` → `.dock-tabs .dock-tab.on`, `.dock-assets .thumb`, `.dock-row .dock-tool.active`, `.dock-inks .ink.on`, `.dock-widths`, `.dock-text`; `.dock.dock-player` (hex capsule, `--own` = your colour) |
 | sheet inputs | `.field.field-{text,number,textarea}`, `.stepper`, `.flagged` (uncertain import values; `.sp-review` banner, `.tab-flag`), `.skill-row`, `.weapon-card`, `.person-tag.tag-{friend,enemy,romance}` |
 | onboarding | `.screen-onboard` → `.onboard-panel`, `.token-input`, `.token-cells`, `.swatch`, `.choice-card`, `.pdf-summary`, `.wizard` (`.wizard-steps`, `.role-card`, `.wizard-nav`), `.connected-bar` |
 | map maker | `.screen-mapmaker` → `.mm-topbar`, `.mm-leave-bar`, `.mm-tools` (`.mm-mode.on`, `.mm-palette`, `.mm-pick.on`, `.mm-undo`), `.mm-main` (`.mm-canvas.mm-mode-{tile,image,edge,draw,text,erase}` > `.mm-text-edit`, `.mm-sel-box`, `.mm-hover-text`; `.mm-text-selected`, `.mm-text-actions`, `.mm-statusbar`), `.mm-settings` (`.mm-open`, `.mm-dim`, `.mm-anchor-grid`, `.mm-layer.on`, `.mm-save`, `.mm-place`, `.mm-clear`) |
-| grid maps | `svg.gridmap` (`.gridmap-ground`, `.gridmap-grid`, `.gridmap-text`, `.gridmap-image-placeholder`), on the board `.board-element-gridmap.is-dragging` + `.gridmap-head(.is-inside) > .gridmap-edit`, `.map-ghost`, `.cell-ghost`, `.move-range`; `.board-grid-on`; top bar `.topbar-toggle.on`, `.mapmaker-btn` |
+| grid maps | `svg.gridmap` (`.gridmap-ground`, `.gridmap-grid`, `.gridmap-text`, `.gridmap-image-placeholder`), on the board `.board-element-gridmap.is-dragging` + `.gridmap-head(.is-inside) > .gridmap-edit`, `.map-ghost`, `.cell-ghost`, `svg.move-range > .move-range-fill, .move-range-edge`, `.gridmap-door-open`; `.board-grid-on`; top bar `.mapmaker-btn`, `.settings-btn` |
 | combat | sheet `.attack-btn.attack-{ranged,melee,thrown}`; board `.board-aiming`, `svg.board-aim` (`.aim-shooter`, `.aim-pick`), `.ruler-attack(.is-bad)`, `.aoe-range(.is-aiming)`, `.aim-banner > .aim-hint`; `.attack-popups > .attack-popup(.is-mine.cannot-fire)` (`--shooter`; `.ap-head`, `.ap-grid > .ap-k`, `.ap-chance > .ap-pct`, `.ap-notes`, `.ap-options label.on`, `.ap-actions > .ap-cancel, .ap-confirm`, `.ap-waiting`); log `.log-attack.attack-{hit,miss}.is-cancelled > .attack-body` (`.attack-target`, `.attack-crit`, `.attack-undo`, `.attack-cancelled`) |
-| dialogs | `.crew-dialog` (`.crew-row`, `.crew-handle > .crew-name-input`, `.crew-sheet-cell > .crew-sheet, .crew-new-sheet`, `.crew-token`), `.profile-dialog` |
+| dialogs | `.settings-dialog > .settings-body` (`.settings-tabs > .settings-tab.on`, `.settings-section.settings-{client,dm,crew}`, `.settings-heading`, `.settings-option`, `.settings-number`), crew `.crew-body` (`.crew-row`, `.crew-handle > .crew-name-input`, `.crew-sheet-cell > .crew-sheet, .crew-new-sheet`, `.crew-token`), `.profile-dialog` |
 
 Every sheet input also carries `data-path="stats.REF"` etc.

@@ -558,7 +558,15 @@ button.thumb-new { align-items: center; justify-content: center; color: var(--gr
 .map-ghost { border: 2px dashed var(--cyan); background: color-mix(in srgb, var(--cyan) 5%, transparent); }
 .cell-ghost { border: 2px solid var(--yellow); background: color-mix(in srgb, var(--yellow) 12%, transparent); }
 /* how far a dragged token can move: light blue, the border less see-through than the fill */
-.move-range { border: calc(2px * var(--inv, 1)) solid rgb(135 206 250 / 0.8); background: rgb(135 206 250 / 0.15); }
+.move-range-fill { fill: rgb(135 206 250 / 0.15); }
+.move-range-edge { stroke: rgb(135 206 250 / 0.8); stroke-width: calc(2px * var(--inv, 1)); }
+.eraser-cursor { fill: rgb(255 255 255 / 0.08); stroke: var(--text); stroke-dasharray: 3 2; }
+.door-hit { stroke: transparent; }
+.door-hit:hover { stroke: rgb(0 240 255 / 0.35); }
+.settings-tab { font-family: var(--font-head); letter-spacing: 1px; border-color: var(--line); color: var(--muted); }
+.settings-tab.on { border-color: var(--yellow); color: var(--yellow); }
+.settings-heading { margin: 4px 0 0; font-family: var(--font-head); font-size: 13px; letter-spacing: 2px; color: var(--yellow); }
+.settings-section + .settings-section { border-top: 1px dashed var(--line); padding-top: 12px; }
 /* combat: an explosive's 5 x 5 blast area, red like the move range is blue */
 .aoe-range { border: calc(2px * var(--inv, 1)) solid rgb(255 60 60 / 0.85); background: rgb(255 60 60 / 0.18); }
 .aoe-range.is-aiming { border-style: dashed; }

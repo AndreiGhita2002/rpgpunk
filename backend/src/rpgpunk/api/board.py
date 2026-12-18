@@ -38,7 +38,8 @@ TOKEN_KINDS = ("pc", "enemy", "sheet")
 TOKEN_SIZE = 32.0  # one board grid cell
 CELL = 32
 SETTINGS_ID = "board"
-DEFAULT_SETTINGS = {"snap_tokens": True}
+DEFAULT_SETTINGS = {"snap_tokens": True, "diagonal_sqrt2": False, "cover_penalty": 4}
+MAX_COVER_PENALTY = 10
 PRESETS_ID = "token_presets"
 MAX_ICON = 16  # code points: room for ZWJ emoji sequences
 MAX_PRESETS = 200
@@ -307,10 +308,17 @@ def get_board():
 @bp.patch("/board/settings")
 @dm_required
 def edit_settings():
-    """Body: ``{snap_tokens: bool}``: whether tokens dropped on a map snap to its cells (everyone's)."""
+    """Body: any of ``snap_tokens`` (tokens dropped on a map snap to its cells), ``diagonal_sqrt2``
+    (a diagonal step costs √2 squares when moving and measuring range, not 1) and ``cover_penalty``
+    (0-10: taken off a shot through cover). They apply to everyone."""
     store = get_store()
     data = body()
-    fields = {k: bool(data[k]) for k in DEFAULT_SETTINGS if k in data}
+    fields = {k: bool(data[k]) for k in ("snap_tokens", "diagonal_sqrt2") if k in data}
+    if "cover_penalty" in data:
+        v = data["cover_penalty"]
+        if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= MAX_COVER_PENALTY:
+            abort(400, f"cover_penalty must be a whole number 0-{MAX_COVER_PENALTY}")
+        fields["cover_penalty"] = v
     if store.settings.get(SETTINGS_ID):
         store.settings.update(SETTINGS_ID, fields)
     else:
@@ -460,7 +468,8 @@ def place():
 @bp.patch("/board/elements/<element_id>")
 @login_required
 def move(element_id: str):
-    """Body: any of ``x, y, w, h, z, rotation, page, hidden``.
+    """Body: any of ``x, y, w, h, z, rotation, page, hidden``; on a grid map also ``open_doors`` (its door
+    edge keys that are open, see terrain.py).
 
     ``z`` may also be ``"up"``/``"down"`` (one place, renumbering the stack) or ``"top"``/``"bottom"``.
     ``page`` is the 1-based page a PDF element shows to everyone.
@@ -495,6 +504,13 @@ def move(element_id: str):
         if isinstance(page, bool) or not isinstance(page, int) or page < 1:
             abort(400, "page must be a positive integer")
         fields["page"] = page
+    if "open_doors" in data:
+        grid = grid_of(store, before)
+        doors = data["open_doors"]
+        if grid is None or not isinstance(doors, list) or not all(isinstance(k, str) for k in doors):
+            abort(400, "open_doors is a list of a map's door edges")
+        edges = grid.get("edges") or {}
+        fields["open_doors"] = sorted({k for k in doors if edges.get(k) == "door"})
     for k in ("w", "h"):
         if k in fields and fields[k] < 10:
             fields[k] = 10.0
@@ -541,14 +557,7 @@ def remove(element_id: str):
 def draw():
     """Body: ``{points: [[x, y], ...], width?, color?}``. Players always draw in their own colour."""
     data = body()
-    pts = data.get("points")
-    if not isinstance(pts, list) or not pts or len(pts) > MAX_STROKE_POINTS:
-        abort(400, f"points must be a list of 1-{MAX_STROKE_POINTS} [x, y] pairs")
-    clean = []
-    for p in pts:
-        if not (isinstance(p, (list, tuple)) and len(p) == 2):
-            abort(400, "each point must be [x, y]")
-        clean.append([round(_num(p[0], "x"), 1), round(_num(p[1], "y"), 1)])
+    clean = _points(data.get("points"))
     color = g.user.get("color") or "#ffffff"
     if g.user.get("is_dm") and isinstance(data.get("color"), str) and HEX_COLOR.match(data["color"]):
         color = data["color"]
@@ -558,6 +567,46 @@ def draw():
     )
     emit_all("board:stroke", stroke)
     return jsonify(stroke), 201
+
+
+def _points(pts) -> list[list[float]]:
+    if not isinstance(pts, list) or not pts or len(pts) > MAX_STROKE_POINTS:
+        abort(400, f"points must be a list of 1-{MAX_STROKE_POINTS} [x, y] pairs")
+    clean = []
+    for p in pts:
+        if not (isinstance(p, (list, tuple)) and len(p) == 2):
+            abort(400, "each point must be [x, y]")
+        clean.append([round(_num(p[0], "x"), 1), round(_num(p[1], "y"), 1)])
+    return clean
+
+
+@bp.post("/board/strokes/<stroke_id>/pieces")
+@login_required
+def rub_out(stroke_id: str):
+    """The eraser: body ``{pieces: [[[x, y], ...], ...]}``, what's left of the stroke (``[]`` for nothing).
+
+    The stroke is replaced by its pieces, which keep its owner, colour, width and time (so undo order holds).
+    """
+    store = get_store()
+    s = store.strokes.get(stroke_id)
+    if not s:
+        abort(404, "no such stroke")
+    if not g.user.get("is_dm") and s["user_id"] != g.user["id"]:
+        abort(403, "you can only erase your own drawings")
+    pieces = body().get("pieces")
+    if not isinstance(pieces, list) or len(pieces) > 200:
+        abort(400, "pieces must be a list of point lists")
+    clean = [_points(p) for p in pieces]
+    if sum(len(p) for p in clean) > MAX_STROKE_POINTS:
+        abort(400, "too many points")
+    store.strokes.delete(stroke_id)
+    emit_all("board:stroke:deleted", {"id": stroke_id})
+    out = []
+    for i, pts in enumerate(clean):
+        piece = store.strokes.insert({k: s[k] for k in ("user_id", "color", "width")} | {"points": pts, "ts": s.get("ts", 0) + i * 1e-6})
+        emit_all("board:stroke", piece)
+        out.append(piece)
+    return jsonify(out)
 
 
 @bp.delete("/board/strokes/<stroke_id>")

@@ -21,11 +21,12 @@ from flask import Blueprint, abort, current_app, g, jsonify
 
 from .. import characters as model
 from .. import combat, dice, get_store
+from ..terrain import BLOCKED, COVER, Terrain, distance
 from ..auth import dm_required, login_required
 from ..realtime import emit_all, emit_dm
 from ..store import new_id
 from . import body
-from .board import CELL, token_character
+from .board import CELL, board_settings, token_character
 from .characters import _record_edit, _save_and_broadcast, can_edit
 
 bp = Blueprint("combat", __name__)
@@ -115,9 +116,14 @@ def _plan(store, user: dict, data: dict) -> dict:
         cell = (raw[0], raw[1])
     target_char = token_character(store, target_el["token"]) if target_el else None
 
-    squares = combat.squares_between(from_cell, cell)
-    metres = squares * 2
+    rules = board_settings(store)
+    terrain = Terrain.from_board(store)
+    squares = distance(from_cell, cell, rules["diagonal_sqrt2"])
+    metres = round(squares * 2, 1)
     explosive, kind = t["explosive"], t["kind"]
+    # walls and closed doors stop everything; cover (low walls, crates, cars...) is a penalty on direct shots
+    sight = terrain.line_of_fire(from_cell, cell)
+    cover = sight == COVER and kind == "ranged" and not explosive
     allowed = {
         "aimed": kind == "ranged" and not explosive and bool(t["dmg"]),
         "autofire": kind == "ranged" and t["autofire"] > 0,
@@ -128,14 +134,15 @@ def _plan(store, user: dict, data: dict) -> dict:
     d = model.derived(c)
     skill = "autofire" if autofire else t["skill"]
     modifier = _int_arg(data.get("modifier"), -20, 20, "modifier")
-    mods = modifier - (combat.AIMED_PENALTY if aimed else 0) - (2 if d["is_seriously_wounded"] else 0)
+    cover_penalty = rules["cover_penalty"] if cover else 0
+    mods = modifier - (combat.AIMED_PENALTY if aimed else 0) - (2 if d["is_seriously_wounded"] else 0) - cover_penalty
     base = d["skill_base"].get(skill, 0) + mods
 
     reason = ""
     dv: int | None = None
     defend_base: int | None = None
     if kind == "melee":
-        if squares > combat.MELEE_REACH:
+        if combat.squares_between(from_cell, cell) > combat.MELEE_REACH:
             reason = "out of reach: melee needs the next square"
         if target_char:
             defend_base = combat.evasion_base(target_char)
@@ -152,6 +159,9 @@ def _plan(store, user: dict, data: dict) -> dict:
             defence = f"DV {dv} or their dodge, whichever is higher"
         else:
             defence = f"DV {dv}" + (" (the target square)" if explosive else "")
+
+    if not reason and sight == BLOCKED:
+        reason = "no line of fire: a wall or closed door is in the way"
 
     left = combat.ammo_left(w)
     cost = combat.AUTOFIRE_ROUNDS if autofire else 1
@@ -170,6 +180,8 @@ def _plan(store, user: dict, data: dict) -> dict:
         lo_hi = combat.damage_range(expr)
         dmg = {"expr": expr, "min": lo_hi[0], "max": lo_hi[1]} if lo_hi else None
     notes = []
+    if cover_penalty:
+        notes.append(f"target behind cover: −{cover_penalty}")
     if aimed:
         notes.append("aimed at the head: head armour, damage through it doubled")
     if kind == "melee":
@@ -206,6 +218,8 @@ def _plan(store, user: dict, data: dict) -> dict:
             "name": _token_name(store, target_el) if target_el else _cell_name(*cell),
         },
         "squares": squares,
+        "cover": cover,
+        "cover_penalty": cover_penalty,
         "metres": metres,
         "dv": dv,
         "defence": defence,
@@ -369,12 +383,16 @@ def confirm():
             roll = combat.roll_damage(plan["damage_expr"]) if t["dmg"] else None
             result["damage"] = roll
             a = p["area"]
+            centre = tuple(p["target"]["cell"])
+            terrain = Terrain.from_board(store)
             seen: set[str] = set()
             for el in store.board_elements.all():
                 if not el.get("token") or el.get("hidden"):  # the thrower too, if they stand in it
                     continue
                 c_, r_ = _cell_of(el)
                 if not (a["c0"] <= c_ <= a["c1"] and a["r0"] <= r_ <= a["r1"]):
+                    continue
+                if terrain.line_of_fire(centre, (c_, r_)) == BLOCKED:  # sheltered by a wall
                     continue
                 ch = token_character(store, el["token"])
                 key = ch["id"] if ch else el["id"]

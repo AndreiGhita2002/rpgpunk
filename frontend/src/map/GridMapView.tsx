@@ -6,8 +6,10 @@ import { ALL_LAYERS, CELL, EDGES, edgeLine, FLOORS, type GridMap, type LayerId, 
  * edges, props, drawing. The SVG scales to whatever box it's given (viewBox = the map in px); ``children``
  * are drawn on top in map px (the map maker's cursor highlights).
  */
-export default function GridMapView({ map, layers = ALL_LAYERS, className = '', hideText, children }: {
+export default function GridMapView({ map, layers = ALL_LAYERS, className = '', hideText, openDoors, children }: {
   map: GridMap
+  /** on the board: doors the DM has opened (drawn as a gap in their frame) */
+  openDoors?: string[]
   layers?: Record<LayerId, boolean>
   className?: string
   /** a text not to draw (the map maker is editing it in place) */
@@ -22,7 +24,7 @@ export default function GridMapView({ map, layers = ALL_LAYERS, className = '', 
       {layers.images && map.images.map((im) => <Picture key={im.id} im={im} />)}
       {layers.grid && <GridLines W={W} H={H} />}
       {layers.text && map.texts?.map((t) => t.id !== hideText && <GroundText key={t.id} t={t} />)}
-      {layers.edges && <Edges edges={map.edges} />}
+      {layers.edges && <Edges edges={map.edges} openDoors={openDoors?.join('|') ?? ''} />}
       {layers.props && <Props props={map.props} />}
       {layers.draw && map.strokes.map((s, i) => (
         <path key={i} d={strokePath(s.points)} stroke={s.color} strokeWidth={s.width} fill="none" strokeLinecap="round" strokeLinejoin="round" />
@@ -66,13 +68,24 @@ const Props = memo(function Props({ props }: { props: GridMap['props'] }) {
   )
 })
 
-const Edges = memo(function Edges({ edges }: { edges: GridMap['edges'] }) {
+const Edges = memo(function Edges({ edges, openDoors }: { edges: GridMap['edges']; openDoors: string }) {
+  const open = new Set(openDoors.split('|'))
   return (
     <g className="gridmap-edges">
       {Object.entries(edges).map(([k, t]) => {
         const d = EDGES[t]
         if (!d) return null
         const [x1, y1, x2, y2] = edgeLine(k)
+        if (t === 'door' && open.has(k)) {
+          // an open door: just the frame at each end
+          const fx = (x2 - x1) * 0.2, fy = (y2 - y1) * 0.2
+          return (
+            <g key={k} className="gridmap-door-open" stroke={d.color} strokeWidth={d.width} strokeOpacity={d.opacity}>
+              <line x1={x1} y1={y1} x2={x1 + fx} y2={y1 + fy} />
+              <line x1={x2 - fx} y1={y2 - fy} x2={x2} y2={y2} />
+            </g>
+          )
+        }
         return <line key={k} x1={x1} y1={y1} x2={x2} y2={y2} stroke={d.color} strokeWidth={d.width} strokeOpacity={d.opacity}
           strokeDasharray={d.dashed ? '5 4' : undefined} />
       })}
