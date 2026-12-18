@@ -1,4 +1,4 @@
-.PHONY: backend frontend dm player test build serve
+.PHONY: backend frontend dm player test build serve pull remote-backend
 
 backend:            ## Flask + Socket.IO API on :5050 (debug, auto-reload)
 	cd backend && uv run rpgpunk serve --debug
@@ -21,3 +21,9 @@ build:              ## production frontend build (served by Flask from frontend/
 
 serve: build        ## one process serving everything on :5050
 	cd backend && uv run rpgpunk serve --host 0.0.0.0
+
+pull:               ## mirror the live server's data into data-remote/ (needs .remote.env)
+	cd backend && uv run rpgpunk pull
+
+remote-backend:     ## run the pulled data on :5051 (log in with the DM token)
+	cd backend && RPGPUNK_DATA_DIR=../data-remote uv run rpgpunk serve --debug --port 5051

@@ -4,12 +4,15 @@
   create-user [--dm] [--name] print a fresh access token for a new user
   reissue <user-id|name>      issue a new token (old one stops working)
   users                       list users
+  remote <api-path>           GET /api/<api-path> on the live server as the DM (see remote.py)
+  pull [--out DIR]            mirror the live server's db.json + uploads into data-remote/
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+from pathlib import Path
 
 from . import create_app, get_store
 from .auth import create_user, format_token, reissue_token
@@ -38,7 +41,24 @@ def main(argv: list[str] | None = None) -> None:
 
     sub.add_parser("users")
 
+    rm = sub.add_parser("remote")
+    rm.add_argument("path", help="under /api, e.g. dm/db/characters or board")
+
+    pl = sub.add_parser("pull")
+    pl.add_argument("--out", type=Path, default=None)
+
     args = p.parse_args(argv)
+
+    # These talk to another server, so they don't open (or create) a local data dir.
+    if args.cmd in ("remote", "pull"):
+        from . import remote
+
+        if args.cmd == "remote":
+            remote.cmd_remote(args.path)
+        else:
+            remote.cmd_pull(args.out or remote.DEFAULT_PULL_DIR)
+        return
+
     app = create_app()
 
     if args.cmd == "serve":

@@ -17,6 +17,11 @@ Deploying on the Mac mini (Docker + auto-update from `main`): [DEPLOY.md](DEPLOY
 Data lives in `data/` (override with `RPGPUNK_DATA_DIR`): `db.json`, `uploads/`, `secret_key`.
 
 Other CLI commands: `uv run rpgpunk users`, `uv run rpgpunk reissue <name-or-id>`.
+
+**Debugging against the live server** (DM only, see `backend/src/rpgpunk/remote.py`): put `RPGPUNK_REMOTE_URL` and
+`RPGPUNK_DM_TOKEN` in a git-ignored `.remote.env`, then `uv run rpgpunk remote dm/db/characters` (any GET under
+`/api`; `dm/db[/<collection>[/<id>]]` is the raw store, minus token hashes), or `make pull` to mirror db.json +
+uploads into `data-remote/` and `make remote-backend` to run it on :5051 (the DM token works there too).
 The DM can also add players and reissue tokens from **CREW & TOKENS** in the top bar, rename anyone (click
 their handle), and hand a player a sheet from the SHEET column, or **+ new ⇪** for one without a finished
 sheet: a blank sheet straight into the PDF / JSON import, which becomes theirs once the import succeeds.

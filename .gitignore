@@ -2,6 +2,8 @@
 *.pdf
 # runtime data: db.json, uploads, session secret
 data/
+# `rpgpunk pull` mirror of the live server
+data-remote/
 # python
 __pycache__/
 .venv/
@@ -13,3 +15,5 @@ frontend/dist/
 .DS_Store
 # deploy secrets
 .env
+# DM token + server URL for `rpgpunk remote` / `pull`
+.remote.env
