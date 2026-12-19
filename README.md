@@ -136,7 +136,9 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   library, `map_kinds`: floor / prop types made in TILE mode with ＋ new, `{id: "c-…", layer, label, glyph, fg, bg | solid,
   image?}`, at `GET/POST /api/maps/kinds`, `PUT/DELETE /api/maps/kinds/<id>`; a solid one blocks like a crate, `image` is a
   library picture drawn in the cell. Maps store only the ids and go out with `grid.kinds`, the types they use as they are
-  now; changing a type re-sends the placed maps that use it, deleting one clears its cells everywhere), `edges` keyed `"h:c:r"` / `"v:c:r"`
+  now; changing a type re-sends the placed maps that use it, deleting one clears its cells everywhere. Maps saved by
+  the first version, with their own types in `grid.kinds`, are moved into the library on startup (`maps.migrate_map_kinds`,
+  after copying db.json to `db.pre-shared-tile-types-<time>.json`); an id already taken by a different look gets a new one), `edges` keyed `"h:c:r"` / `"v:c:r"`
   (top / left line of cell c,r), free `images` (library image ids), `strokes` and `texts` (words on the ground:
   `{text, x, y, size, color, rotation, opacity}`, centred on x,y, quarter-turn rotations; TEXT mode: click and type). Undo is client-side (100 steps);
   SAVE TO ASSETS is `POST /api/maps` then `PUT /api/maps/<id>`, which also resizes placed copies (top-left kept).

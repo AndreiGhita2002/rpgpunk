@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import secrets
+import shutil
+import time
 from datetime import timedelta
 from pathlib import Path
 
@@ -29,6 +31,23 @@ def _secret_key(data_dir: Path) -> str:
         f.write_text(secrets.token_hex(32))
         f.chmod(0o600)
     return f.read_text().strip()
+
+
+def _migrate_map_kinds(store: Store, db_path: str | None) -> None:
+    """Old maps kept their own tile types (``grid.kinds``); move them into the shared library.
+
+    A copy of db.json is kept next to it first (``db.pre-shared-tile-types-<time>.json``).
+    """
+    from .api.maps import maps_with_own_kinds, migrate_map_kinds
+
+    if not maps_with_own_kinds(store):
+        return
+    if db_path:
+        backup = Path(db_path).with_name(f"db.pre-shared-tile-types-{time.strftime('%Y%m%d-%H%M%S')}.json")
+        shutil.copy2(db_path, backup)
+        print(f"rpgpunk: backed up {db_path} to {backup.name} before moving map tile types", flush=True)
+    for line in migrate_map_kinds(store):
+        print(f"rpgpunk: tile types: {line}", flush=True)
 
 
 def create_app(config: dict | None = None) -> Flask:
@@ -60,6 +79,7 @@ def create_app(config: dict | None = None) -> Flask:
     from .characters import migrate_all
 
     migrate_all(app.extensions["rpgpunk_store"])
+    _migrate_map_kinds(app.extensions["rpgpunk_store"], db_path)
     from .api.board import ensure_all_pc_tokens
 
     ensure_all_pc_tokens(app.extensions["rpgpunk_store"])

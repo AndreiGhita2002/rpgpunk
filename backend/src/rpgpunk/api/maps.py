@@ -100,6 +100,66 @@ def clean_kind(v, layer: str | None = None) -> dict:
     return kind
 
 
+def _normalize_kind(v: dict, layer: str) -> dict:
+    """``clean_kind`` without the 400s, for migrating stored data."""
+    kind = {
+        "layer": layer,
+        "label": " ".join(str(v.get("label") or "").split())[:40] or "Custom",
+        "glyph": "".join(str(v.get("glyph") or "").split())[:4],
+        "fg": _color(v.get("fg"), "#e6e1f0"),
+    }
+    if layer == "floor":
+        kind["bg"] = _color(v.get("bg"), "#1d1830")
+    else:
+        kind["solid"] = bool(v.get("solid"))
+    if isinstance(v.get("image"), str) and v["image"]:
+        kind["image"] = v["image"][:40]
+    return kind
+
+
+def maps_with_own_kinds(store) -> list[dict]:
+    """Grid maps still in the old format: their own types in ``grid.kinds``."""
+    return [r for r in store.resources.find(type="gridmap") if "kinds" in (r.get("grid") or {})]
+
+
+def migrate_map_kinds(store) -> list[str]:
+    """Move maps' own types (``grid.kinds``, the first version of custom types) into the shared library.
+
+    Nothing is dropped: every type a map defined goes into the library (used or not) and every cell keeps
+    its type. A type whose id is already in the library with the same look is shared; with a different
+    look (two maps that changed a copied type separately) it gets a new id, and that map's cells follow.
+    Safe to run again: maps without ``grid.kinds`` are left alone. Returns one line per change.
+    """
+    report = []
+    lib = kind_library(store)
+    for r in sorted(maps_with_own_kinds(store), key=lambda r: r.get("created_at", 0)):
+        grid = r["grid"]
+        own = grid.pop("kinds") or {}
+        own = own if isinstance(own, dict) else {}
+        tiles, props = grid.get("tiles") or {}, grid.get("props") or {}
+        rename = {}
+        for i, (old_id, v) in enumerate(own.items()):
+            v = v if isinstance(v, dict) else {}
+            # the layer it was painted on wins; then what it says; floors otherwise
+            layer = ("prop" if old_id in props.values() and old_id not in tiles.values() else
+                     "floor" if old_id in tiles.values() else v.get("layer") if v.get("layer") in KIND_LAYERS else "floor")
+            kind = _normalize_kind(v, layer)
+            have = lib.get(old_id)
+            if have and _kind_public(have) == kind:
+                continue
+            new = old_id if KIND_ID.match(str(old_id)) and not have else f"c-{new_id()[:12]}"
+            lib[new] = store.map_kinds.insert({"id": new, **kind, "created_at": r.get("created_at", 0) + i / 1000})
+            if new != old_id:
+                rename[old_id] = new
+            report.append(f"{r.get('name')!r}: {kind['label']!r} ({layer}) -> library as {new}")
+        for layer in ("tiles", "props"):
+            grid[layer] = {c: rename.get(v, v) for c, v in (grid.get(layer) or {}).items()}
+        store.resources.replace({**r, "grid": grid})
+        if not own:
+            report.append(f"{r.get('name')!r}: empty grid.kinds removed")
+    return report
+
+
 def kind_library(store) -> dict[str, dict]:
     return {k["id"]: k for k in store.map_kinds.all()}
 

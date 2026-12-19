@@ -175,3 +175,68 @@ def test_shrinking_a_map_frees_tokens_on_lost_cells(dm, player, store):
     player.patch(f"/api/board/elements/{tok['id']}", json={"x": 0, "y": 0})
     dm.delete(f"/api/resources/{m['id']}")
     assert store.board_elements.get(tok["id"])["on_map"] is None
+
+
+def _old_map(store, name, kinds, tiles=None, props=None, created_at=0.0):
+    """A map saved by the first version of custom types: its own types in ``grid.kinds``."""
+    return store.resources.insert({
+        "type": "gridmap", "name": name, "map": True, "tray": True, "created_at": created_at,
+        "grid": {**grid(), "tiles": tiles or {}, "props": props or {}, "kinds": kinds},
+    })
+
+
+SLUDGE = {"layer": "floor", "label": "Sludge", "glyph": "≈", "fg": "#05ffa1", "bg": "#062634", "image": "img1"}
+VAN = {"layer": "prop", "label": "Van", "glyph": "▣", "fg": "#00f0ff", "solid": True}
+
+
+def test_old_maps_own_types_move_into_the_library(dm, store):
+    from rpgpunk.api.maps import maps_with_own_kinds, migrate_map_kinds
+
+    a = _old_map(store, "Alley", {"c-sludge": SLUDGE, "c-van": VAN, "c-unused": {**VAN, "label": "Spare"}},
+                 tiles={"0,0": "c-sludge", "1,0": "water"}, props={"0,0": "c-van", "1,0": "crate"}, created_at=1)
+    # the same sludge copied over (shared), and a van changed in this map only (clashes)
+    b = _old_map(store, "Docks", {"c-sludge": SLUDGE, "c-van": {**VAN, "fg": "#ff2a6d"}},
+                 tiles={"2,2": "c-sludge"}, props={"3,3": "c-van", "1,1": "c-van"}, created_at=2)
+    c = _old_map(store, "Empty", {}, created_at=3)
+    plain = make_map(dm, name="Plain", tiles={"0,0": "street"})  # the current format: untouched
+
+    report = migrate_map_kinds(store)
+    assert len(report) == 5 and not maps_with_own_kinds(store)
+    lib = {k["id"]: k for k in dm.get("/api/maps/kinds").json}
+    assert set(lib) >= {"c-sludge", "c-van", "c-unused"} and len(lib) == 4  # + Docks' own van
+    docks_van = next(k for k in lib if k not in ("c-sludge", "c-van", "c-unused"))
+    assert lib[docks_van]["fg"] == "#ff2a6d" and lib["c-van"]["fg"] == "#00f0ff"
+    assert lib["c-sludge"]["image"] == "img1" and lib["c-sludge"]["maps"] == 2
+
+    ga, gb = (dm.get(f"/api/maps/{r['id']}").json["grid"] for r in (a, b))
+    assert ga["tiles"] == {"0,0": "c-sludge", "1,0": "water"} and ga["props"] == {"0,0": "c-van", "1,0": "crate"}
+    assert ga["kinds"]["c-van"]["fg"] == "#00f0ff"
+    assert gb["tiles"] == {"2,2": "c-sludge"} and gb["props"] == {"3,3": docks_van, "1,1": docks_van}
+    assert gb["kinds"][docks_van]["fg"] == "#ff2a6d"
+    assert "kinds" not in store.resources.get(c["id"])["grid"]
+    assert store.resources.get(plain["id"])["grid"] == {k: v for k, v in plain["grid"].items() if k != "kinds"}
+
+    # running it again changes nothing
+    before = (store.resources.all(), store.map_kinds.all())
+    assert migrate_map_kinds(store) == [] and (store.resources.all(), store.map_kinds.all()) == before
+
+
+def test_startup_migrates_old_maps_after_a_backup(tmp_path):
+    from rpgpunk import create_app, get_store
+    from rpgpunk.store import Store
+
+    db = tmp_path / "db.json"
+    s = Store(str(db))
+    _old_map(s, "Alley", {"c-sludge": SLUDGE}, tiles={"0,0": "c-sludge"})
+    s.close()
+    old = db.read_bytes()
+    app = create_app({"DATA_DIR": str(tmp_path), "TESTING": True})
+    backups = list(tmp_path.glob("db.pre-shared-tile-types-*.json"))
+    assert len(backups) == 1 and backups[0].read_bytes() == old
+    with app.app_context():
+        st = get_store()
+        assert [k["id"] for k in st.map_kinds.all()] == ["c-sludge"]
+        assert st.resources.all()[0]["grid"]["tiles"] == {"0,0": "c-sludge"}
+        st.close()
+    create_app({"DATA_DIR": str(tmp_path), "TESTING": True})  # nothing left to do: no second backup
+    assert len(list(tmp_path.glob("db.pre-shared-tile-types-*.json"))) == 1
