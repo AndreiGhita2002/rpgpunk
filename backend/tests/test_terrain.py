@@ -67,6 +67,17 @@ def test_walls_doors_and_cover_change_shots(dm, player, store):
     assert player.post("/api/combat/aim", json=aim).json["base"] == 12
 
 
+def test_props_from_the_board(dm, store):
+    kinds = {"c-van": {"layer": "prop", "label": "Van", "solid": True}, "c-oil": {"layer": "prop", "label": "Oil"}}
+    _map_on_board(dm, store, {}, x=64, kinds=kinds, props={"0,0": "c-van", "1,0": "c-oil", "2,0": "table", "3,0": "ladder"})
+    t = Terrain.from_board(store)
+    assert t.props == {(2, 0): "solid", (3, 0): "flat", (4, 0): "table", (5, 0): "ladder"}
+    assert not t.can_step((2, 1), (2, 0)) and t.can_step((2, 1), (3, 0))
+    assert not t.can_step((4, 1), (4, 0)) and t.can_step((4, 1), (5, 0))
+    assert t.line_of_fire((1, 0), (3, 0)) == COVER and t.line_of_fire((5, 0), (3, 0)) == COVER  # the table
+    assert t.line_of_fire((6, 0), (4, 0)) == CLEAR
+
+
 def test_sqrt2_diagonals(dm, player, store):
     c, pc_tok, npc, tok = _setup(dm, player, store)
     dm.patch(f"/api/board/elements/{tok['id']}", json={"x": 320, "y": 160})  # 10 across, 5 down

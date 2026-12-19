@@ -1,5 +1,5 @@
 import type { BoardElement } from '../types'
-import { CELL } from './grid'
+import { CELL, PROPS } from './grid'
 
 /**
  * What the grid maps on the board do to movement and lines of fire: a copy of
@@ -9,7 +9,8 @@ import { CELL } from './grid'
 
 export const CLEAR = 0, COVER = 1, BLOCKED = 2
 const SIGHT: Record<string, number> = { wall: BLOCKED, door: BLOCKED, cover: COVER, window: CLEAR, fence: CLEAR, open_door: CLEAR }
-const SOLID_PROPS = new Set(['crate', 'car', 'stall', 'terminal', 'barrel'])
+// a map's own prop types are read off the map as "solid" / "flat"
+const SOLID_PROPS = new Set([...Object.entries(PROPS).filter(([, p]) => p.solid).map(([k]) => k), 'solid'])
 
 type Cell = [number, number]
 
@@ -55,7 +56,8 @@ export class Terrain {
       }
       for (const [k, kind] of Object.entries(grid.props)) {
         const [c, r] = k.split(',').map(Number)
-        props.set(`${c + ox},${r + oy}`, kind)
+        const own = grid.kinds?.[kind]
+        props.set(`${c + ox},${r + oy}`, own ? (own.solid ? 'solid' : 'flat') : kind)
       }
     }
     return new Terrain(edges, props)

@@ -13,7 +13,9 @@ export const MAX_CELLS = 80
 export const NEW_MAP = { cols: 26, rows: 18 }
 
 export type FloorId = 'street' | 'floor' | 'neon' | 'grate' | 'water' | 'rubble'
-export type PropId = 'crate' | 'car' | 'stall' | 'terminal' | 'barrel' | 'stairs'
+export type PropId =
+  | 'crate' | 'car' | 'stall' | 'terminal' | 'barrel' | 'stairs' | 'table' | 'counter' | 'couch' | 'bed' | 'chair' | 'pillar'
+  | 'dumpster' | 'vending' | 'server' | 'generator' | 'plant' | 'lamp' | 'turret' | 'bike' | 'ladder' | 'body' | 'trash' | 'hatch'
 export type EdgeId = 'wall' | 'door' | 'window' | 'cover' | 'fence'
 
 export interface MapImage {
@@ -48,11 +50,31 @@ export interface MapText {
   opacity: number
 }
 
+/**
+ * A floor or prop type the DM made in the map maker, stored on the map (``kinds``, keyed "c-xxxx").
+ * ``image`` (a library image id) is drawn over the cell; a ``solid`` prop blocks like a crate.
+ */
+export interface MapKind {
+  layer: 'floor' | 'prop'
+  label: string
+  glyph: string
+  fg: string
+  /** floors */
+  bg?: string
+  /** props: fills its cell (no walking through, cover for shots over it) */
+  solid?: boolean
+  image?: string
+}
+
 export interface GridMap {
   cols: number
   rows: number
-  tiles: Record<string, FloorId>
-  props: Record<string, PropId>
+  /** cell -> a FloorId or one of ``kinds`` */
+  tiles: Record<string, string>
+  /** cell -> a PropId or one of ``kinds`` */
+  props: Record<string, string>
+  /** the map's own floor / prop types; missing on maps saved before they existed */
+  kinds?: Record<string, MapKind>
   edges: Record<string, EdgeId>
   images: MapImage[]
   strokes: MapStroke[]
@@ -69,13 +91,32 @@ export const FLOORS: Record<FloorId, { label: string; bg: string; fg: string; gl
   rubble: { label: 'Rubble', bg: '#241d1a', fg: '#6b5a4a', glyph: '░' },
 }
 
-export const PROPS: Record<PropId, { label: string; glyph: string; fg: string }> = {
-  crate: { label: 'Crate', glyph: '▣', fg: '#ffd319' },
-  car: { label: 'Car', glyph: '▤', fg: '#87d7ff' },
-  stall: { label: 'Stall', glyph: '⌂', fg: '#ff87d7' },
-  terminal: { label: 'Terminal', glyph: '⌬', fg: '#05ffa1' },
-  barrel: { label: 'Barrel', glyph: '◍', fg: '#ff2a6d' },
-  stairs: { label: 'Stairs', glyph: '≡', fg: '#e6e1f0' },
+/** ``solid``: fills its cell, no walking through and cover for a shot over it (backend terrain.py PROPS). */
+export const PROPS: Record<PropId, { label: string; glyph: string; fg: string; solid: boolean }> = {
+  crate: { label: 'Crate', glyph: '▣', fg: '#ffd319', solid: true },
+  car: { label: 'Car', glyph: '▤', fg: '#87d7ff', solid: true },
+  stall: { label: 'Stall', glyph: '⌂', fg: '#ff87d7', solid: true },
+  terminal: { label: 'Terminal', glyph: '⌬', fg: '#05ffa1', solid: true },
+  barrel: { label: 'Barrel', glyph: '◍', fg: '#ff2a6d', solid: true },
+  stairs: { label: 'Stairs', glyph: '≡', fg: '#e6e1f0', solid: false },
+  table: { label: 'Table', glyph: '╤', fg: '#c8a2ff', solid: true },
+  counter: { label: 'Counter', glyph: '▭', fg: '#ff87d7', solid: true },
+  couch: { label: 'Couch', glyph: '⊔', fg: '#87d7ff', solid: true },
+  bed: { label: 'Bed', glyph: '▯', fg: '#e6e1f0', solid: true },
+  chair: { label: 'Chair', glyph: '╓', fg: '#a79fbf', solid: false },
+  pillar: { label: 'Pillar', glyph: '●', fg: '#a79fbf', solid: true },
+  dumpster: { label: 'Dumpster', glyph: '▥', fg: '#05ffa1', solid: true },
+  vending: { label: 'Vending', glyph: '◫', fg: '#00f0ff', solid: true },
+  server: { label: 'Server rack', glyph: '☷', fg: '#05ffa1', solid: true },
+  generator: { label: 'Generator', glyph: 'ϟ', fg: '#ffd319', solid: true },
+  plant: { label: 'Plant', glyph: '♣', fg: '#05ffa1', solid: true },
+  lamp: { label: 'Street lamp', glyph: '✦', fg: '#ffd319', solid: true },
+  turret: { label: 'Turret', glyph: '⊕', fg: '#ff2a6d', solid: true },
+  bike: { label: 'Motorbike', glyph: '⊶', fg: '#87d7ff', solid: true },
+  ladder: { label: 'Ladder', glyph: '╫', fg: '#e6e1f0', solid: false },
+  body: { label: 'Body', glyph: '✕', fg: '#ff2a6d', solid: false },
+  trash: { label: 'Trash', glyph: '∴', fg: '#6b5a4a', solid: false },
+  hatch: { label: 'Hatch', glyph: '⊞', fg: '#a79fbf', solid: false },
 }
 
 /** Walls are solid light lines, doors thicker cyan, the rest dashed. */
@@ -88,10 +129,53 @@ export const EDGES: Record<EdgeId, { label: string; note: string; width: number;
 }
 
 export const isProp = (id: string): id is PropId => id in PROPS
+export const isFloor = (id: string): id is FloorId => id in FLOORS
+
+export interface FloorLook { label: string; bg: string; fg: string; glyph: string; image?: string }
+export interface PropLook { label: string; glyph: string; fg: string; solid: boolean; image?: string }
+
+/** How a floor id looks on this map: built in, or one of the map's own types. */
+export function floorLook(kinds: GridMap['kinds'], id: string): FloorLook | null {
+  if (isFloor(id)) return FLOORS[id]
+  const k = kinds?.[id]
+  return k?.layer === 'floor' ? { label: k.label, bg: k.bg ?? '#1d1830', fg: k.fg, glyph: k.glyph, image: k.image } : null
+}
+
+export function propLook(kinds: GridMap['kinds'], id: string): PropLook | null {
+  if (isProp(id)) return PROPS[id]
+  const k = kinds?.[id]
+  return k?.layer === 'prop' ? { label: k.label, glyph: k.glyph, fg: k.fg, solid: !!k.solid, image: k.image } : null
+}
+
+/** Which layer a brush paints on this map; null for a type the map doesn't have (any more). */
+export function brushLayer(m: GridMap, id: string): 'tiles' | 'props' | null {
+  if (isFloor(id)) return 'tiles'
+  if (isProp(id)) return 'props'
+  const k = m.kinds?.[id]
+  return k ? (k.layer === 'floor' ? 'tiles' : 'props') : null
+}
+
+export const newKindId = () => `c-${Math.random().toString(36).slice(2, 10) || '0'}`
+
+/** Cells painted with a type, on either layer. */
+export function kindUses(m: GridMap, id: string): number {
+  return Object.values(m.tiles).filter((v) => v === id).length + Object.values(m.props).filter((v) => v === id).length
+}
+
+/** The map without one of its own types, and without the cells painted with it. */
+export function removeKind(m: GridMap, id: string): GridMap {
+  const drop = (src: Record<string, string>) => Object.fromEntries(Object.entries(src).filter(([, v]) => v !== id))
+  const kinds = { ...m.kinds }
+  delete kinds[id]
+  return { ...m, kinds, tiles: drop(m.tiles), props: drop(m.props) }
+}
 
 export function emptyMap(cols = NEW_MAP.cols, rows = NEW_MAP.rows): GridMap {
-  return { cols, rows, tiles: {}, props: {}, edges: {}, images: [], strokes: [], texts: [] }
+  return { cols, rows, tiles: {}, props: {}, kinds: {}, edges: {}, images: [], strokes: [], texts: [] }
 }
+
+/** the map maker's ink swatches */
+export const INKS = ['#ff2a6d', '#00f0ff', '#05ffa1', '#ffd319', '#e6e1f0', '#ff87d7']
 
 export const TEXT_SIZES: [number, string][] = [[12, 'S'], [20, 'M'], [32, 'L'], [56, 'XL']]
 export const ROTATIONS = [0, 90, 180, 270]
@@ -220,7 +304,7 @@ export function resizeMap(m: GridMap, cols: number, rows: number, anchor: [numbe
   const texts = (m.texts ?? [])
     .map((t) => ({ ...t, x: t.x + dx, y: t.y + dy }))
     .filter((t) => t.x >= 0 && t.y >= 0 && t.x <= W && t.y <= H)
-  return { cols, rows, tiles: shiftCells(m.tiles), props: shiftCells(m.props), edges, images, strokes, texts }
+  return { cols, rows, tiles: shiftCells(m.tiles), props: shiftCells(m.props), kinds: m.kinds, edges, images, strokes, texts }
 }
 
 export function counts(m: GridMap) {
@@ -272,9 +356,10 @@ export function rectCells(a: [number, number], b: [number, number]): [number, nu
   return out
 }
 
-/** Set a floor or a prop on many cells; returns the same map if nothing changed. */
-export function paintCells(m: GridMap, cells: [number, number][], brush: FloorId | PropId): GridMap {
-  const layer = isProp(brush) ? 'props' : 'tiles'
+/** Set a floor or a prop on many cells; returns the same map if nothing changed (or the map has no such type). */
+export function paintCells(m: GridMap, cells: [number, number][], brush: string): GridMap {
+  const layer = brushLayer(m, brush)
+  if (!layer) return m
   const src: Record<string, string> = m[layer]
   const changed = cells.filter(([c, r]) => src[cellKey(c, r)] !== brush)
   if (!changed.length) return m

@@ -79,7 +79,7 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   (`map/terrain.ts`); a diagonal step costs one square, or √2 with the DM's `diagonal_sqrt2`. A guide, never a limit.
 - **Walls and cover** (`terrain.py`, mirrored in `map/terrain.ts`): grid map edges on the board stop movement
   (all but open doors) and shots (walls and closed doors). Windows and fences let shots through; low cover and
-  props other than stairs give a shot across them `cover_penalty` (default 4; cover right by the shooter doesn't
+  solid props (all but stairs, chairs, ladders, bodies, trash and hatches; a map's own props say) give a shot across them `cover_penalty` (default 4; cover right by the shooter doesn't
   count). Doors open and close with a click on the board, no tool in hand: the DM any door, a player one their
   token can reach this move (one of the six cells beside it, diagonals included, within MOVE squares round walls; `POST /api/board/elements/<map>/doors`,
   stored as `open_doors` on the placed map). Walls also shelter tokens from a blast.
@@ -132,7 +132,10 @@ plus filled examples; git-ignored) and are skipped when it's missing.
 - **Grid maps / map maker** (DM only; `api/maps.py`, `screens/MapMaker.tsx`, `map/`): MAP MAKER in the DM top bar opens a
   full-screen editor (a saved map opens from its OPEN picker, ✎ EDIT on the map's tab on the board, or a double-click on
   the map or its MAPS thumbnail); a map is a `gridmap` resource (`map: true`, in the MAPS tab) whose `grid` holds `cols`×`rows`
-  cells of 32 px (= 2 m = one board cell): `tiles` / `props` keyed `"c,r"`, `edges` keyed `"h:c:r"` / `"v:c:r"`
+  cells of 32 px (= 2 m = one board cell): `tiles` / `props` keyed `"c,r"` (a built-in id, or one of the map's own
+  `kinds`: floor / prop types made in TILE mode with ＋ new, `{layer, label, glyph, fg, bg | solid, image?}` keyed `c-…`;
+  a solid one blocks like a crate, `image` is a library picture drawn in the cell; the palette offers types from the
+  other saved maps under "from other maps"), `edges` keyed `"h:c:r"` / `"v:c:r"`
   (top / left line of cell c,r), free `images` (library image ids), `strokes` and `texts` (words on the ground:
   `{text, x, y, size, color, rotation, opacity}`, centred on x,y, quarter-turn rotations; TEXT mode: click and type). Undo is client-side (100 steps);
   SAVE TO ASSETS is `POST /api/maps` then `PUT /api/maps/<id>`, which also resizes placed copies (top-left kept).
@@ -166,7 +169,7 @@ Everything has a class to hook into:
 | dock | `.dock.dock-dm` → `.dock-tabs .dock-tab.on`, `.dock-assets .thumb`, `.dock-row .dock-tool.active`, `.dock-inks .ink.on`, `.dock-widths`, `.dock-text`; `.dock.dock-player` (hex capsule, `--own` = your colour) |
 | sheet inputs | `.field.field-{text,number,textarea}`, `.stepper`, `.flagged` (uncertain import values; `.sp-review` banner, `.tab-flag`), `.skill-row`, `.weapon-card`, `.person-tag.tag-{friend,enemy,romance}` |
 | onboarding | `.screen-onboard` → `.onboard-panel`, `.token-input`, `.token-cells`, `.swatch`, `.choice-card`, `.pdf-summary`, `.wizard` (`.wizard-steps`, `.role-card`, `.wizard-nav`), `.connected-bar` |
-| map maker | `.screen-mapmaker` → `.mm-topbar`, `.mm-leave-bar`, `.mm-tools` (`.mm-mode.on`, `.mm-palette`, `.mm-pick.on`, `.mm-undo`), `.mm-main` (`.mm-canvas.mm-mode-{tile,image,edge,draw,text,erase}` > `.mm-text-edit`, `.mm-sel-box`, `.mm-hover-text`; `.mm-text-selected`, `.mm-text-actions`, `.mm-statusbar`), `.mm-settings` (`.mm-open`, `.mm-dim`, `.mm-anchor-grid`, `.mm-layer.on`, `.mm-save`, `.mm-place`, `.mm-clear`) |
+| map maker | `.screen-mapmaker` → `.mm-topbar`, `.mm-leave-bar`, `.mm-tools` (`.mm-mode.on`, `.mm-palette`, `.mm-pick.on`, `.mm-kind.on > .mm-kind-edit`, `.mm-kind-new`, `.mm-other-kinds`, `.mm-kind-editor.mm-kind-editor-{floor,prop}` > `.mm-kind-editor-head`, `.mm-kind-glyph`, `.mm-kind-image`, `.mm-kind-solid`, `.mm-kind-actions > .mm-kind-save, .mm-kind-delete`; `.mm-undo`), `.mm-main` (`.mm-canvas.mm-mode-{tile,image,edge,draw,text,erase}` > `.mm-text-edit`, `.mm-sel-box`, `.mm-hover-text`; `.mm-text-selected`, `.mm-text-actions`, `.mm-statusbar`), `.mm-settings` (`.mm-open`, `.mm-dim`, `.mm-anchor-grid`, `.mm-layer.on`, `.mm-save`, `.mm-place`, `.mm-clear`) |
 | grid maps | `svg.gridmap` (`.gridmap-ground`, `.gridmap-grid`, `.gridmap-text`, `.gridmap-image-placeholder`), on the board `.board-element-gridmap.is-dragging` + `.gridmap-head(.is-inside) > .gridmap-edit`, `.map-ghost`, `.cell-ghost`, `svg.move-range > .move-range-fill, .move-range-edge`, `.gridmap-door-open`; `.board-grid-on`; top bar `.mapmaker-btn`, `.settings-btn` |
 | combat | sheet `.attack-btn.attack-{ranged,melee,thrown}`; board `.board-aiming`, `svg.board-aim` (`.aim-shooter`, `.aim-pick`), `.ruler-attack(.is-bad)`, `.aoe-range(.is-aiming)`, `.aim-banner > .aim-hint`; `.attack-popups > .attack-popup(.is-mine.cannot-fire)` (`--shooter`; `.ap-head`, `.ap-grid > .ap-k`, `.ap-chance > .ap-pct`, `.ap-notes`, `.ap-options label.on`, `.ap-actions > .ap-cancel, .ap-confirm`, `.ap-waiting`); log `.log-attack.attack-{hit,miss}.is-cancelled > .attack-body` (`.attack-target`, `.attack-crit`, `.attack-undo`, `.attack-cancelled`); shots `svg.board-shots > .shot.shot-{ranged,melee,thrown}.is-{hit,miss}` (`.shot-projectile.look-{bullet,pellets,arrow,rocket,lob} > .shot-trail, .shot-head`, `.shot-flame`, `.shot-flash.flash-{muzzle,spark}`, `.shot-blast.blast-{fire,smoke,flash,teargas,poison,sleep}` > `.shot-blast-cloud, .shot-blast-core, .shot-blast-ring`, `.shot-pop.pop-{dmg,crit,miss,dodge,info}`); settings `.settings-sfx` |
 | dialogs | `.settings-dialog > .settings-body` (`.settings-section.settings-{client,dm,crew}`, `.settings-heading`, `.settings-me > .settings-me-handle`, `.settings-option`, `.settings-number`), crew `.crew-body` (`.crew-row`, `.crew-handle > .crew-name-input`, `.crew-sheet-cell > .crew-sheet, .crew-new-sheet`, `.crew-token`), `.profile-dialog` |

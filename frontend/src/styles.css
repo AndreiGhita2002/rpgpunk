@@ -201,6 +201,17 @@ html, body, #root { margin: 0; height: 100%; }
 .mm-swatches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .mm-pick { display: flex; align-items: center; gap: 8px; min-width: 0; text-align: left; }
 .mm-floor-sw, .mm-prop-sw { width: 24px; height: 24px; flex-shrink: 0; display: grid; place-items: center; box-sizing: border-box; }
+.mm-kind { grid-column: 1 / -1; display: flex; min-width: 0; }
+.mm-kind > .mm-pick { flex: 1; }
+.mm-kind-edit { flex-shrink: 0; }
+.mm-kind .mm-pick > span:last-child, .mm-other-kinds .mm-pick > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mm-floor-sw, .mm-prop-sw { background-position: center; }
+.mm-other-kinds { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; }
+.mm-other-kinds > summary { cursor: pointer; }
+.mm-other-kinds > .mm-swatches { grid-template-columns: minmax(0, 1fr); }
+.mm-kind-editor { display: flex; flex-direction: column; gap: 8px; }
+.mm-kind-editor-head { display: flex; align-items: center; gap: 8px; }
+.mm-kind-actions { flex-wrap: wrap; }
 .mm-asset-thumb { width: 28px; height: 24px; flex-shrink: 0; object-fit: cover; }
 .mm-asset-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mm-edge-list, .mm-erase-list { display: flex; flex-direction: column; gap: 6px; }

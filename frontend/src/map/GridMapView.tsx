@@ -1,5 +1,5 @@
 import { memo, useState, type ReactNode } from 'react'
-import { ALL_LAYERS, CELL, EDGES, edgeLine, FLOORS, type GridMap, type LayerId, type MapImage, type MapText, parseCell, PROPS } from './grid'
+import { ALL_LAYERS, CELL, EDGES, edgeLine, floorLook, type GridMap, type LayerId, type MapImage, type MapText, parseCell, propLook } from './grid'
 
 /**
  * Draws a grid map as one SVG, layers bottom to top: tiles, images, grid lines, text on the ground,
@@ -20,12 +20,12 @@ export default function GridMapView({ map, layers = ALL_LAYERS, className = '', 
   return (
     <svg className={`gridmap ${className}`} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
       <rect className="gridmap-ground" width={W} height={H} />
-      {layers.tiles && <Tiles tiles={map.tiles} />}
+      {layers.tiles && <Tiles tiles={map.tiles} kinds={map.kinds} />}
       {layers.images && map.images.map((im) => <Picture key={im.id} im={im} />)}
       {layers.grid && <GridLines W={W} H={H} />}
       {layers.text && map.texts?.map((t) => t.id !== hideText && <GroundText key={t.id} t={t} />)}
       {layers.edges && <Edges edges={map.edges} openDoors={openDoors?.join('|') ?? ''} />}
-      {layers.props && <Props props={map.props} />}
+      {layers.props && <Props props={map.props} kinds={map.kinds} />}
       {layers.draw && map.strokes.map((s, i) => (
         <path key={i} d={strokePath(s.points)} stroke={s.color} strokeWidth={s.width} fill="none" strokeLinecap="round" strokeLinejoin="round" />
       ))}
@@ -38,16 +38,18 @@ export const strokePath = (pts: [number, number][]) =>
   pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ') + (pts.length === 1 ? ' l0.1 0' : '')
 
 // Tiles, edges and props are memoised on their own objects: painting one layer doesn't redraw the rest.
-const Tiles = memo(function Tiles({ tiles }: { tiles: GridMap['tiles'] }) {
+// A floor or prop type with a picture (the map's own types) draws it over the cell, below its glyph.
+const Tiles = memo(function Tiles({ tiles, kinds }: { tiles: GridMap['tiles']; kinds: GridMap['kinds'] }) {
   return (
     <g className="gridmap-tiles">
       {Object.entries(tiles).map(([k, t]) => {
         const [c, r] = parseCell(k)
-        const f = FLOORS[t]
+        const f = floorLook(kinds, t)
         if (!f) return null
         return (
           <g key={k}>
             <rect x={c * CELL} y={r * CELL} width={CELL} height={CELL} fill={f.bg} />
+            {f.image && <image href={`/api/files/${f.image}`} x={c * CELL} y={r * CELL} width={CELL} height={CELL} preserveAspectRatio="xMidYMid slice" />}
             {f.glyph && <text x={c * CELL + CELL / 2} y={r * CELL + CELL / 2} fill={f.fg} fontSize={14}>{f.glyph}</text>}
           </g>
         )
@@ -56,13 +58,19 @@ const Tiles = memo(function Tiles({ tiles }: { tiles: GridMap['tiles'] }) {
   )
 })
 
-const Props = memo(function Props({ props }: { props: GridMap['props'] }) {
+const Props = memo(function Props({ props, kinds }: { props: GridMap['props']; kinds: GridMap['kinds'] }) {
   return (
     <g className="gridmap-props">
       {Object.entries(props).map(([k, t]) => {
         const [c, r] = parseCell(k)
-        const p = PROPS[t]
-        return p && <text key={k} x={c * CELL + CELL / 2} y={r * CELL + CELL / 2} fill={p.fg} fontSize={20}>{p.glyph}</text>
+        const p = propLook(kinds, t)
+        if (!p) return null
+        return (
+          <g key={k}>
+            {p.image && <image href={`/api/files/${p.image}`} x={c * CELL + 2} y={r * CELL + 2} width={CELL - 4} height={CELL - 4} preserveAspectRatio="xMidYMid meet" />}
+            {p.glyph && <text x={c * CELL + CELL / 2} y={r * CELL + CELL / 2} fill={p.fg} fontSize={20}>{p.glyph}</text>}
+          </g>
+        )
       })}
     </g>
   )

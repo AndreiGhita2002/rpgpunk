@@ -3,11 +3,13 @@ import { api } from '../api'
 import type { Resource } from '../types'
 import { SectionRule, SlantButton, Wordmark } from '../theme/primitives'
 import GridMapView from '../map/GridMapView'
+import InkPicker from '../map/InkPicker'
+import KindEditor, { KindSwatch } from '../map/KindEditor'
 import {
-  ALL_LAYERS, ROTATIONS, TEXT_SIZES, textAt, textHalfSize, BRUSH_SIZES, brushCells, CELL, cellAt, clampCell, edgePath, nearestCorner, paintCells, rectCells, cellKey, cellLabel, counts, EDGES, edgeAt, edgeLine, emptyMap, FLOORS, imageAt, LAYERS,
-  MAX_CELLS, MIN_CELLS, PROPS,
+  ALL_LAYERS, INKS, ROTATIONS, TEXT_SIZES, textAt, textHalfSize, BRUSH_SIZES, brushCells, CELL, cellAt, clampCell, edgePath, nearestCorner, paintCells, rectCells, cellKey, cellLabel, counts, EDGES, edgeAt, edgeLine, emptyMap, FLOORS, imageAt, LAYERS,
+  MAX_CELLS, MIN_CELLS, PROPS, kindUses, newKindId, removeKind,
   resizeMap, sizeLabel,
-  type EdgeId, type FloorId, type GridMap, type LayerId, type MapImage, type MapText, type PropId,
+  type EdgeId, type FloorId, type GridMap, type LayerId, type MapImage, type MapKind, type MapText, type PropId,
 } from '../map/grid'
 
 type Mode = 'tile' | 'image' | 'edge' | 'draw' | 'text' | 'erase'
@@ -19,7 +21,6 @@ const MODES: [Mode, string, string, string][] = [
   ['text', 'T', 'TEXT', 'Write on the ground'],
   ['erase', '⌫', 'ERASE', 'Remove things'],
 ]
-const INKS = ['#ff2a6d', '#00f0ff', '#05ffa1', '#ffd319', '#e6e1f0', '#ff87d7']
 const WIDTHS = [2, 4, 8]
 const OPACITIES = [1, 0.7, 0.4]
 const ANCHORS = ['top left', 'top', 'top right', 'left', 'centre', 'right', 'bottom left', 'bottom', 'bottom right']
@@ -54,29 +55,6 @@ interface Gesture {
   textMove?: { id: string; ox: number; oy: number }
 }
 
-/** Ink swatches plus a hex field. */
-function InkPicker({ value, onChange }: { value: string; onChange: (c: string) => void }) {
-  const [hex, setHex] = useState(value.slice(1).toUpperCase())
-  useEffect(() => setHex(value.slice(1).toUpperCase()), [value])
-  return (
-    <>
-      <div className="mm-inks">
-        {INKS.map((c) => (
-          <button key={c} className={`ink ${value === c ? 'on' : ''}`} style={{ background: c }} aria-label={`Ink ${c}`} aria-pressed={value === c}
-            onClick={() => onChange(c)} />
-        ))}
-      </div>
-      <label className="mm-hex"><span className="muted">#</span>
-        <input value={hex} maxLength={6} aria-label="Ink hex colour" onChange={(e) => {
-          const v = e.target.value.replace(/[^0-9a-fA-F]/g, '').slice(0, 6)
-          setHex(v.toUpperCase())
-          if (v.length === 6) onChange(`#${v.toLowerCase()}`)
-        }} />
-      </label>
-    </>
-  )
-}
-
 /**
  * The DM's map maker (MapMaker artboard): paint floor tiles and props on a grid, draw library
  * images, walls and doors on grid lines, and freehand ink; resize any time from an anchor; undo
@@ -109,7 +87,10 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace, onOp
   const [future, setFuture] = useState<GridMap[]>([])
 
   const [mode, setMode] = useState<Mode>('tile')
-  const [brush, setBrush] = useState<FloorId | PropId>('street')
+  // a FloorId, a PropId or one of the map's own types (map.kinds)
+  const [brush, setBrush] = useState<string>('street')
+  // the floor / prop type being made (id null) or changed
+  const [kindEdit, setKindEdit] = useState<{ id: string | null; kind: MapKind } | null>(null)
   const [tileTool, setTileTool] = useState<'paint' | 'fill'>('paint')
   const [brushSize, setBrushSize] = useState(1)
   // fill: a drag paints the whole rectangle between the cells where it starts and ends
@@ -579,6 +560,73 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace, onOp
   }
   const back = () => (dirty ? setLeaving(true) : onClose())
   const savedMaps = useMemo(() => resources.filter((r) => r.type === 'gridmap').sort((a, b) => a.name.localeCompare(b.name)), [resources])
+
+  // ---- the map's own floor / prop types
+  const kinds = map.kinds ?? {}
+  const ownKinds = (layer: MapKind['layer']) => Object.entries(kinds).filter(([, k]) => k.layer === layer)
+  // types made in other saved maps, to bring into this one
+  const otherKinds = useMemo(() => {
+    const out = new Map<string, { kind: MapKind; from: string }>()
+    for (const r of savedMaps) {
+      if (r.id === id) continue
+      for (const [kid, k] of Object.entries(r.grid?.kinds ?? {})) if (!out.has(kid)) out.set(kid, { kind: k, from: r.name })
+    }
+    return out
+  }, [savedMaps, id])
+  const saveKind = (kid: string | null, k: MapKind) => {
+    const m = mapRef.current
+    const key = kid ?? newKindId()
+    commit({ ...m, kinds: { ...m.kinds, [key]: k } })
+    setBrush(key)
+    setKindEdit(null)
+  }
+  const deleteKind = (kid: string) => {
+    commit(removeKind(mapRef.current, kid))
+    if (brush === kid) setBrush(kinds[kid]?.layer === 'prop' ? 'crate' : 'street')
+    setKindEdit(null)
+  }
+  const newKind = (layer: MapKind['layer']): MapKind =>
+    layer === 'floor' ? { layer, label: '', glyph: '', fg: '#00f0ff', bg: '#1d1830' } : { layer, label: '', glyph: '◆', fg: '#ffd319', solid: true }
+  // the type editor opens under its own section
+  const kindEditor = (layer: MapKind['layer']) => kindEdit?.kind.layer === layer && (
+    <KindEditor key={kindEdit.id ?? `new-${layer}`} kind={kindEdit.kind} isNew={!kindEdit.id}
+      uses={kindEdit.id ? kindUses(map, kindEdit.id) : 0} images={assets}
+      onSave={(k) => saveKind(kindEdit.id, k)} onCancel={() => setKindEdit(null)} onDelete={() => kindEdit.id && deleteKind(kindEdit.id)} />
+  )
+  const kindPalette = (layer: MapKind['layer']) => {
+    const others = [...otherKinds].filter(([kid, o]) => o.kind.layer === layer && !kinds[kid])
+    return (
+      <>
+        {ownKinds(layer).map(([kid, k]) => (
+          <div key={kid} className={`mm-kind ${brush === kid ? 'on' : ''}`}>
+            <button className={`mm-pick ${brush === kid ? 'on' : ''}`} aria-pressed={brush === kid} title={k.layer === 'prop' ? (k.solid ? 'solid: blocks movement, gives cover' : 'flat: walk over it') : undefined}
+              onClick={() => setBrush(kid)} onDoubleClick={() => setKindEdit({ id: kid, kind: k })}>
+              <KindSwatch kind={k} />
+              <span>{k.label}</span>
+            </button>
+            <button className="mm-kind-edit" aria-label={`Edit ${k.label}`} title="edit this type" onClick={() => setKindEdit({ id: kid, kind: k })}>✎</button>
+          </div>
+        ))}
+        <button className="mm-pick mm-kind-new" onClick={() => setKindEdit({ id: null, kind: newKind(layer) })}>
+          <span className={layer === 'floor' ? 'mm-floor-sw' : 'mm-prop-sw'}>＋</span><span>new {layer}</span>
+        </button>
+        {others.length > 0 && (
+          <details className="mm-other-kinds">
+            <summary className="hint">from other maps ({others.length})</summary>
+            <div className="mm-swatches">
+              {others.map(([kid, o]) => (
+                <button key={kid} className="mm-pick" title={`from ${o.from} — click to use it here`}
+                  onClick={() => { const m = mapRef.current; commit({ ...m, kinds: { ...m.kinds, [kid]: o.kind } }); setBrush(kid) }}>
+                  <KindSwatch kind={o.kind} />
+                  <span>{o.kind.label}</span>
+                </button>
+              ))}
+            </div>
+          </details>
+        )}
+      </>
+    )
+  }
   const open = (target: string) => {
     if (dirty && !confirm(`Leave ${name || 'this map'} without saving? Your changes will be lost.`)) return
     finishEdit(false)
@@ -706,19 +754,25 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace, onOp
                       <span>{FLOORS[t].label}</span>
                     </button>
                   ))}
+                  {kindPalette('floor')}
                 </div>
+                {kindEditor('floor')}
                 <SectionRule title="PROPS" />
                 <div className="mm-swatches">
                   {(Object.keys(PROPS) as PropId[]).map((t) => (
-                    <button key={t} className={`mm-pick ${brush === t ? 'on' : ''}`} aria-pressed={brush === t} onClick={() => setBrush(t)}>
+                    <button key={t} className={`mm-pick ${brush === t ? 'on' : ''}`} aria-pressed={brush === t} onClick={() => setBrush(t)}
+                      title={PROPS[t].solid ? 'solid: blocks movement, gives cover' : 'flat: walk over it'}>
                       <span className="mm-prop-sw" style={{ color: PROPS[t].fg }}>{PROPS[t].glyph}</span>
                       <span>{PROPS[t].label}</span>
                     </button>
                   ))}
+                  {kindPalette('prop')}
                 </div>
+                {kindEditor('prop')}
                 <p className="hint">{tileTool === 'paint'
                   ? 'Click or drag to paint cells. A prop replaces the cell\'s prop, not its floor.'
-                  : 'Drag a rectangle to fill every cell in it; a click fills one cell. With a prop picked, every cell gets that prop.'}</p>
+                  : 'Drag a rectangle to fill every cell in it; a click fills one cell. With a prop picked, every cell gets that prop.'}
+                  {' '}＋ new makes a floor or prop type of your own for this map (✎ or double-click to change it); types from your other maps are under “from other maps”.</p>
               </>
             )}
 
@@ -986,7 +1040,8 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace, onOp
             {error && <div className="alert alert-error" role="alert">✕ {error}</div>}
             <SlantButton className="mm-save" onClick={save} disabled={saving || loading}>SAVE TO ASSETS</SlantButton>
             <button className="mm-place" onClick={place} disabled={saving || loading}>PLACE ON BOARD ▸</button>
-            <button className="mm-clear" disabled={loading} onClick={() => commit({ ...map, tiles: {}, props: {}, edges: {}, images: [], strokes: [], texts: [] })}>clear map</button>
+            <button className="mm-clear" disabled={loading} onClick={() => commit({ ...map, tiles: {}, props: {}, edges: {}, images: [], strokes: [], texts: [] })}
+              title="clears everything on the map; its own floor and prop types stay">clear map</button>
           </div>
         </aside>
       </div>

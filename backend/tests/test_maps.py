@@ -33,6 +33,24 @@ def test_maps_are_dm_only_and_validated(dm, player):
     assert dm.get(f"/api/maps/{m['id']}").json["grid"] == g
 
 
+def test_maps_have_their_own_tile_and_prop_types(dm):
+    sludge = {"layer": "floor", "label": "  Toxic\n sludge ", "glyph": " ≈ ", "fg": "#05FFA1", "bg": "nope", "image": "img1"}
+    van = {"layer": "prop", "label": "Van", "glyph": "🚐", "fg": "#ffd319", "solid": 1}
+    assert dm.post("/api/maps", json={"grid": grid(kinds={"lava": sludge})}).status_code == 400  # ids are c-...
+    assert dm.post("/api/maps", json={"grid": grid(kinds={"c-x": {"layer": "wall"}})}).status_code == 400
+    # a floor type can't be painted as a prop, nor an unknown one at all
+    assert dm.post("/api/maps", json={"grid": grid(kinds={"c-s": sludge}, props={"0,0": "c-s"})}).status_code == 400
+    assert dm.post("/api/maps", json={"grid": grid(tiles={"0,0": "c-nope"})}).status_code == 400
+    g = make_map(dm, kinds={"c-s": sludge, "c-van": van}, tiles={"0,0": "c-s", "1,0": "water"},
+                 props={"0,0": "c-van", "1,0": "dumpster"})["grid"]
+    assert g["kinds"] == {
+        "c-s": {"layer": "floor", "label": "Toxic sludge", "glyph": "≈", "fg": "#05ffa1", "bg": "#1d1830", "image": "img1"},
+        "c-van": {"layer": "prop", "label": "Van", "glyph": "🚐", "fg": "#ffd319", "solid": True},
+    }
+    assert g["tiles"] == {"0,0": "c-s", "1,0": "water"} and g["props"] == {"0,0": "c-van", "1,0": "dumpster"}
+    assert make_map(dm)["grid"]["kinds"] == {}
+
+
 def test_map_texts_are_written_on_the_ground(dm):
     assert dm.post("/api/maps", json={"grid": grid(texts=[{"x": 1, "y": 1}])}).status_code == 400
     assert dm.post("/api/maps", json={"grid": grid(texts=[{"text": "hi", "x": "1", "y": 1}])}).status_code == 400

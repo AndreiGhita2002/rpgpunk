@@ -3,7 +3,10 @@
 A grid map is a resource (``type: "gridmap"``, ``map: true``) whose ``grid`` holds the map:
 
 - ``cols`` x ``rows`` square cells (4-80 each); a cell is ``CELL`` px, exactly one board grid cell.
-- ``tiles`` / ``props``: ``{"c,r": id}``, one floor and one prop per cell.
+- ``tiles`` / ``props``: ``{"c,r": id}``, one floor and one prop per cell: a built-in id or one of ``kinds``.
+- ``kinds``: the map's own floor and prop types, made in the map maker, ``{"c-xxxx": {layer, label,
+  glyph, fg, bg (floors), solid (props), image?}}``; ``image`` is a library image id drawn over the cell.
+  A solid prop blocks movement and gives cover like a crate (see ``terrain.py``).
 - ``edges``: ``{"h:c:r": id}`` (the line above cell c,r) or ``{"v:c:r": id}`` (the line left of it);
   ``c == cols`` / ``r == rows`` are the outer right / bottom border.
 - ``images``: free rectangles in map px showing a library image (``resource_id``).
@@ -26,6 +29,7 @@ from .. import get_store
 from ..auth import dm_required
 from ..realtime import emit_dm
 from ..store import new_id
+from ..terrain import PROPS as PROP_KINDS
 from . import body
 from .resources import resource_out
 
@@ -34,7 +38,10 @@ bp = Blueprint("maps", __name__)
 CELL = 32
 MIN_CELLS, MAX_CELLS = 4, 80
 FLOORS = ("street", "floor", "neon", "grate", "water", "rubble")
-PROPS = ("crate", "car", "stall", "terminal", "barrel", "stairs")
+PROPS = tuple(PROP_KINDS)
+MAX_KINDS = 64
+KIND_ID = re.compile(r"^c-[a-z0-9]{1,16}$")
+KIND_LAYERS = ("floor", "prop")
 EDGES = ("wall", "door", "window", "cover", "fence")
 OPACITIES = (1.0, 0.7, 0.4)
 MAX_IMAGES = 500
@@ -61,14 +68,51 @@ def _int(v, name: str, lo: int, hi: int) -> int:
     return v
 
 
+def _color(v, default: str) -> str:
+    return v.lower() if isinstance(v, str) and HEX_COLOR.match(v) else default
+
+
+def clean_kinds(src) -> dict:
+    """The map's own floor / prop types."""
+    if src is None:
+        return {}
+    if not isinstance(src, dict) or len(src) > MAX_KINDS:
+        abort(400, f"kinds must be an object of at most {MAX_KINDS} types")
+    out = {}
+    for k, v in src.items():
+        if not KIND_ID.match(str(k)):
+            abort(400, f"bad tile type id {k!r}")
+        if not isinstance(v, dict) or v.get("layer") not in KIND_LAYERS:
+            abort(400, "each tile type needs a layer: floor or prop")
+        kind = {
+            "layer": v["layer"],
+            "label": " ".join(str(v.get("label") or "").split())[:40] or "Custom",
+            # a few characters (an emoji can be two or three code points)
+            "glyph": "".join(str(v.get("glyph") or "").split())[:4],
+            "fg": _color(v.get("fg"), "#e6e1f0"),
+        }
+        if v["layer"] == "floor":
+            kind["bg"] = _color(v.get("bg"), "#1d1830")
+        else:
+            kind["solid"] = bool(v.get("solid"))
+        image = v.get("image")
+        if isinstance(image, str) and image:
+            kind["image"] = image[:40]
+        out[k] = kind
+    return out
+
+
 def clean_grid(data) -> dict:
     """Validate a grid from the map maker; drops anything outside the map."""
     if not isinstance(data, dict):
         abort(400, "grid must be an object")
     cols = _int(data.get("cols"), "cols", MIN_CELLS, MAX_CELLS)
     rows = _int(data.get("rows"), "rows", MIN_CELLS, MAX_CELLS)
+    kinds = clean_kinds(data.get("kinds"))
 
     def cells(name: str, allowed: tuple[str, ...]) -> dict:
+        layer = "floor" if name == "tiles" else "prop"
+        allowed = allowed + tuple(k for k, v in kinds.items() if v["layer"] == layer)
         src = data.get(name) or {}
         if not isinstance(src, dict):
             abort(400, f"{name} must be an object")
@@ -173,6 +217,7 @@ def clean_grid(data) -> dict:
         "rows": rows,
         "tiles": cells("tiles", FLOORS),
         "props": cells("props", PROPS),
+        "kinds": kinds,
         "edges": edges,
         "images": images,
         "strokes": strokes,
