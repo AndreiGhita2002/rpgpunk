@@ -369,6 +369,17 @@ export interface LogMessage {
   hidden: boolean
 }
 
+/** A game log the DM cleared with /clear: what POST /api/log/clear returns (without the messages). */
+export interface LogArchive {
+  id: string
+  cleared_at: number
+  cleared_by: string
+  cleared_by_name: string
+  count: number
+  first_ts: number
+  last_ts: number
+}
+
 export interface SheetEdit {
   id: string
   ts: number

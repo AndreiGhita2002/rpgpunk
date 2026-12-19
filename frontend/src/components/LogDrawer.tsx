@@ -9,8 +9,8 @@ export const PAGE = 100
 
 /**
  * Right drawer: the game log (GameLog in the design canvas). One input does chat and rolls:
- * "/r 2d10+5" rolls, anything else is chat. Dice chips fill the input; clicking the same chip
- * again adds a die.
+ * "/r 2d10+5" rolls, "/clear" (DM) moves the log into an archive, anything else is chat. Dice
+ * chips fill the input; clicking the same chip again adds a die.
  */
 export default function LogDrawer({ me, messages, hidden, onLoadOlder }: {
   me: Me
@@ -65,6 +65,7 @@ export default function LogDrawer({ me, messages, hidden, onLoadOlder }: {
 
   const trimmed = text.trim()
   const isRoll = !trimmed || /^\/r(oll)?\b/i.test(trimmed)
+  const isClear = /^\/clear$/i.test(trimmed)
 
   const fail = (msg: string) => {
     setError(msg)
@@ -73,6 +74,17 @@ export default function LogDrawer({ me, messages, hidden, onLoadOlder }: {
 
   const send = async () => {
     setError('')
+    if (isClear) {
+      if (!me.is_dm) return fail('only the DM can /clear the log')
+      setText('')
+      try {
+        await api.clearLog()
+      } catch (e) {
+        setText((cur) => cur || text)
+        fail((e as Error).message)
+      }
+      return
+    }
     const m = trimmed.match(/^\/r(?:oll)?\s*(.*)$/i)
     const expr = !trimmed ? (die ? `${count}${dieName(die)}` : '') : m ? m[1].trim() : null
     if (expr === '') return fail("can't read that roll — pick a die or type /r 2d10+5")
@@ -117,8 +129,8 @@ export default function LogDrawer({ me, messages, hidden, onLoadOlder }: {
         <form className={`chat-form ${shake ? 'shake' : ''}`} onAnimationEnd={() => setShake(false)} onSubmit={(e) => { e.preventDefault(); send() }}>
           <label htmlFor="log-in" className="sr-only">Chat, or roll with /r</label>
           <input id="log-in" value={text} onChange={(e) => { setText(e.target.value); setError('') }}
-            placeholder="› chat, or /r 2d10+5" maxLength={2000} autoComplete="off" />
-          <button type="submit" className="send-btn">{isRoll ? 'ROLL' : 'SEND'}</button>
+            placeholder={me.is_dm ? '› chat, /r 2d10+5 or /clear' : '› chat, or /r 2d10+5'} maxLength={2000} autoComplete="off" />
+          <button type="submit" className="send-btn">{isClear ? 'CLEAR' : isRoll ? 'ROLL' : 'SEND'}</button>
         </form>
         {error && <div className="log-error">{error}</div>}
         {me.is_dm && (

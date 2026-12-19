@@ -114,6 +114,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
         }
       },
       'log:updated': (m: LogMessage) => setLog((l) => l.map((x) => (x.id === m.id ? m : x))),
+      'log:cleared': () => setLog([]),
       'combat:aim': (p: AttackPreview) => setAttacks((as) => ({ ...as, [p.user_id]: p })),
       'combat:cleared': ({ user_id }: { user_id: string }) => setAttacks((as) => {
         const next = { ...as }

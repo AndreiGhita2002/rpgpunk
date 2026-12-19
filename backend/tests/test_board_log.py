@@ -381,3 +381,21 @@ def test_rulers_are_relayed_not_stored(app, dm, player, sio):
     rulers()
     sio.disconnect()
     assert {"user_id": pid, "a": None, "b": None} in rulers()
+
+
+def test_clear_log_archives(dm, player, sio, store):
+    dm.post("/api/log/roll", json={"expr": "1d6", "hidden": True})
+    player.post("/api/log/chat", json={"text": "first session"})
+    sio.get_received()
+    assert player.post("/api/log/clear").status_code == 403
+    r = dm.post("/api/log/clear")
+    assert r.status_code == 200 and r.json["count"] == 2 and "messages" not in r.json
+    assert [e["name"] for e in sio.get_received()] == ["log:cleared"]
+    assert dm.get("/api/log").json == [] and player.get("/api/log").json == []
+    (archive,) = store.log_archives.all()
+    assert [m["text"] for m in archive["messages"]][1] == "first session"
+    assert archive["messages"][0]["roll"] is not None  # kept whole, hidden roll included
+    assert dm.post("/api/log/clear").json is None  # nothing to clear: no empty archive
+    player.post("/api/log/chat", json={"text": "second session"})
+    assert [m["text"] for m in player.get("/api/log").json] == ["second session"]
+    assert len(store.log_archives.all()) == 1

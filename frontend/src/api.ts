@@ -1,4 +1,4 @@
-import type { AttackPreview, BoardElement, BoardSettings, CharacterSummary, ImportResult, LogMessage, Me, NpcBox, NpcTemplate, Resource, Rules, Sheet, SheetEdit, Stroke, TokenPreset, User } from './types'
+import type { AttackPreview, BoardElement, BoardSettings, CharacterSummary, ImportResult, LogArchive, LogMessage, Me, NpcBox, NpcTemplate, Resource, Rules, Sheet, SheetEdit, Stroke, TokenPreset, User } from './types'
 import type { GridMap, LibraryKind, MapKind } from './map/grid'
 
 export class ApiError extends Error {
@@ -127,6 +127,8 @@ export const api = {
   // log
   log: (before?: number) => get<LogMessage[]>(`/api/log${before ? `?before=${before}` : ''}`),
   chat: (text: string) => post<LogMessage>('/api/log/chat', { text }),
+  /** DM: move the whole log into an archive (null when it was already empty) */
+  clearLog: () => post<LogArchive | null>('/api/log/clear'),
   roll: (expr: string, opts: { hidden?: boolean; label?: string; character_id?: string; crits?: boolean } = {}) =>
     post<LogMessage>('/api/log/roll', { expr, ...opts }),
   check: (body: {

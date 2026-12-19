@@ -1,4 +1,8 @@
-"""Game log: chat messages and dice rolls. DM rolls can be hidden from players."""
+"""Game log: chat messages and dice rolls. DM rolls can be hidden from players.
+
+The DM's ``/clear`` moves the whole active log into ``log_archives`` (one document per clear);
+nothing is deleted.
+"""
 
 from __future__ import annotations
 
@@ -8,8 +12,8 @@ from flask import Blueprint, abort, g, jsonify, request
 
 from .. import characters as model
 from .. import dice, get_store, rules
-from ..auth import login_required
-from ..realtime import emit_dm, emit_players
+from ..auth import dm_required, login_required
+from ..realtime import emit_all, emit_dm, emit_players
 from . import body
 from .characters import can_view
 
@@ -83,6 +87,33 @@ def get_log():
         msgs = [m for m in msgs if m["ts"] < before]
     msgs.sort(key=lambda m: m["ts"])
     return jsonify([visible_to(g.user, m) for m in msgs[-limit:]])
+
+
+@bp.post("/log/clear")
+@dm_required
+def clear():
+    """Empty the active log: every entry moves, untouched, into one new ``log_archives`` document."""
+    store = get_store()
+    with store.lock:  # nothing can be posted between reading the log and emptying it
+        msgs = sorted(store.log.all(), key=lambda m: m["ts"])
+        if not msgs:
+            return jsonify(None)
+        archive = store.log_archives.insert(
+            {
+                "cleared_at": time.time(),
+                "cleared_by": g.user["id"],
+                "cleared_by_name": g.user.get("name") or "DM",
+                "count": len(msgs),
+                "first_ts": msgs[0]["ts"],
+                "last_ts": msgs[-1]["ts"],
+                "messages": msgs,
+            }
+        )
+        ids = {m["id"] for m in msgs}
+        store.log.delete_where(lambda d: d.get("id") in ids)
+    summary = {k: v for k, v in archive.items() if k != "messages"}
+    emit_all("log:cleared", {"archive_id": archive["id"]})
+    return jsonify(summary)
 
 
 @bp.post("/log/chat")

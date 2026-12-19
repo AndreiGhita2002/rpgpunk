@@ -150,6 +150,9 @@ plus filled examples; git-ignored) and are skipped when it's missing.
 - **Dice** are rolled server-side. `/api/log/roll` takes standard notation (`2d6+1`); `/api/log/check` does a
   Cyberpunk check from a sheet (1d10 + STAT + skill, crit on 10/1, −2 when Seriously Wounded). DM rolls can be
   hidden: players see "made a hidden roll".
+- **Clearing the log**: the DM types `/clear` in the log input (`POST /api/log/clear`). Nothing is deleted: the
+  whole active log moves, as is, into one new `log_archives` document (`cleared_at`, `cleared_by`, `count`,
+  `first_ts`/`last_ts`, `messages`) and everyone gets `log:cleared`. There's no UI to read archives yet.
 
 ## Frontend structure (for styling)
 
