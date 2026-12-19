@@ -7,7 +7,6 @@ import Dock from '../components/Dock'
 import SheetDrawer from '../components/SheetDrawer'
 import LogDrawer from '../components/LogDrawer'
 import SettingsDialog from '../components/SettingsDialog'
-import ImportDialog from '../components/ImportDialog'
 import { DoubleFrame, Wordmark } from '../theme/primitives'
 import { ProfileForm } from './ProfileSetup'
 import MapMaker from './MapMaker'
@@ -47,7 +46,6 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
   const [sheetOpen, setSheetOpen] = useState(true)
   const [logOpen, setLogOpen] = useState(true)
   const [adminOpen, setAdminOpen] = useState(false)
-  const [importOpen, setImportOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [sheetId, setSheetId] = useState<string | null>(me.character_id)
   const [settings, setSettings] = useState<BoardSettings>({ snap_tokens: true, diagonal_sqrt2: false, cover_penalty: 4, hp_bars: 'owners', weapon_sounds: true })
@@ -235,12 +233,7 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
             ))}
           </span>
           <button className="topbar-me" onClick={() => setProfileOpen(true)} style={{ color: me.color }}>◈ {me.name}</button>
-          {me.is_dm && (
-            <>
-              <button className="mapmaker-btn" onClick={() => setMapMaker({ id: null })}>MAP MAKER</button>
-              <button className="import-pc-btn" onClick={() => setImportOpen(true)}>IMPORT PC</button>
-            </>
-          )}
+          {me.is_dm && <button className="mapmaker-btn" onClick={() => setMapMaker({ id: null })}>MAP MAKER</button>}
           <button className="crew-btn settings-btn" onClick={() => setAdminOpen(true)}>SETTINGS</button>
           <button className="link-btn" onClick={onLogout}>log out</button>
         </div>
@@ -334,13 +327,10 @@ export default function Main({ me, rules, onMeChange, onLogout }: {
         }} />
       </div>
 
-      {importOpen && me.is_dm && (
-        <ImportDialog users={users} characters={characters} onClose={() => setImportOpen(false)}
-          onDone={(c) => { setSheetId(c.id); setSheetOpen(true) }} />
-      )}
       {adminOpen && (
         <SettingsDialog me={me} users={users} characters={characters} settings={settings} setSettings={setSettings}
-          showGrid={showGrid} setShowGrid={setShowGrid} onMeChange={onMeChange} onClose={() => setAdminOpen(false)} />
+          showGrid={showGrid} setShowGrid={setShowGrid} onMeChange={onMeChange} onClose={() => setAdminOpen(false)}
+          onImported={(c) => { setAdminOpen(false); setSheetId(c.id); setSheetOpen(true) }} />
       )}
       {profileOpen && (
         <div className="modal-backdrop" onClick={() => setProfileOpen(false)}>

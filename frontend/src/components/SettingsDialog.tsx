@@ -2,14 +2,16 @@ import { useState } from 'react'
 import { api } from '../api'
 import { getSfxVolume, playSounds, setSfxVolume } from '../shots'
 import { DoubleFrame } from '../theme/primitives'
-import type { BoardSettings, CharacterSummary, Me, User } from '../types'
+import type { BoardSettings, CharacterSummary, Me, Sheet, User } from '../types'
 import CrewPanel, { ColorField, NameField } from './CrewPanel'
+import ImportDialog from './ImportDialog'
 
 /**
  * SETTINGS (everyone), one page: client options (your handle and colour, and this browser's view
- * options); for the DM also the table's rules (everyone plays by them) and the crew & access tokens.
+ * options); for the DM also the table's rules (everyone plays by them), the crew & access tokens, and
+ * IMPORT PC (a new PC from sheet JSON).
  */
-export default function SettingsDialog({ me, users, characters, settings, setSettings, showGrid, setShowGrid, onMeChange, onClose }: {
+export default function SettingsDialog({ me, users, characters, settings, setSettings, showGrid, setShowGrid, onMeChange, onImported, onClose }: {
   me: Me
   users: User[]
   characters: CharacterSummary[]
@@ -18,9 +20,12 @@ export default function SettingsDialog({ me, users, characters, settings, setSet
   showGrid: boolean
   setShowGrid: (v: boolean) => void
   onMeChange: (me: Me) => void
+  /** IMPORT PC made a character: show its sheet */
+  onImported: (c: Sheet) => void
   onClose: () => void
 }) {
   const [error, setError] = useState('')
+  const [importOpen, setImportOpen] = useState(false)
   const [sfx, setSfx] = useState(getSfxVolume)
   const save = (fields: Partial<BoardSettings>) => {
     setError('')
@@ -101,11 +106,19 @@ export default function SettingsDialog({ me, users, characters, settings, setSet
             {me.is_dm && (
               <section className="settings-section settings-crew">
                 <h3 className="settings-heading">CREW &amp; ACCESS TOKENS</h3>
+                <div className="settings-option settings-import">
+                  <button className="import-pc-btn" onClick={() => setImportOpen(true)}>IMPORT PC</button>
+                  <span className="hint">a new character from sheet JSON, for a player (they skip character creation) or kept by you</span>
+                </div>
                 <CrewPanel me={me} users={users} characters={characters} />
               </section>
             )}
           </div>
         </DoubleFrame>
+        {/* inside the frame's wrapper, so clicks in the import dialog don't close SETTINGS */}
+        {importOpen && me.is_dm && (
+          <ImportDialog users={users} characters={characters} onClose={() => setImportOpen(false)} onDone={onImported} />
+        )}
       </div>
     </div>
   )
