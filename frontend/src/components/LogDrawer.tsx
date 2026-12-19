@@ -164,6 +164,14 @@ function isCrit(r: RollResult) {
 }
 
 function LogEntry({ m }: { m: LogMessage }) {
+  if (m.type === 'system') {
+    return (
+      <div className="log-entry log-system">
+        <span className="log-time">{timeHM(m.ts)}</span>
+        <span className="log-text">— {m.text} —</span>
+      </div>
+    )
+  }
   const veiled = m.hidden && !m.roll
   const cls = ['log-entry', `log-${m.type}`, m.hidden ? 'log-hidden' : '', m.roll && isCrit(m.roll) ? 'log-crit' : ''].join(' ')
   return (

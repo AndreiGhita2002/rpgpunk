@@ -390,12 +390,13 @@ def test_clear_log_archives(dm, player, sio, store):
     assert player.post("/api/log/clear").status_code == 403
     r = dm.post("/api/log/clear")
     assert r.status_code == 200 and r.json["count"] == 2 and "messages" not in r.json
-    assert [e["name"] for e in sio.get_received()] == ["log:cleared"]
-    assert dm.get("/api/log").json == [] and player.get("/api/log").json == []
+    assert [e["name"] for e in sio.get_received()] == ["log:cleared", "log:new"]
+    for client in (dm, player):
+        (line,) = client.get("/api/log").json
+        assert line["type"] == "system" and line["text"] == "log cleared by DM"
     (archive,) = store.log_archives.all()
     assert [m["text"] for m in archive["messages"]][1] == "first session"
     assert archive["messages"][0]["roll"] is not None  # kept whole, hidden roll included
-    assert dm.post("/api/log/clear").json is None  # nothing to clear: no empty archive
     player.post("/api/log/chat", json={"text": "second session"})
-    assert [m["text"] for m in player.get("/api/log").json] == ["second session"]
+    assert [m["text"] for m in player.get("/api/log").json] == ["log cleared by DM", "second session"]
     assert len(store.log_archives.all()) == 1

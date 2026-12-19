@@ -152,7 +152,8 @@ plus filled examples; git-ignored) and are skipped when it's missing.
   hidden: players see "made a hidden roll".
 - **Clearing the log**: the DM types `/clear` in the log input (`POST /api/log/clear`). Nothing is deleted: the
   whole active log moves, as is, into one new `log_archives` document (`cleared_at`, `cleared_by`, `count`,
-  `first_ts`/`last_ts`, `messages`) and everyone gets `log:cleared`. There's no UI to read archives yet.
+  `first_ts`/`last_ts`, `messages`) and everyone gets `log:cleared`; the fresh log starts with a `type: "system"`
+  line, "log cleared by DM". There's no UI to read archives yet.
 
 ## Frontend structure (for styling)
 
@@ -170,7 +171,7 @@ Everything has a class to hook into:
 |---|---|
 | main layout | `.screen-main > .topbar, .main-area > .board-wrap > .board, .dock` |
 | left drawer (sheet) | `.drawer-left.sheet-drawer` → `.sheet-chips`, `.sheet-panel.sheet-editing` → `.sp-head`, `.sp-vitals`, `.sp-tabs`, `.sp-body.sp-tab-{stats,cyber,gear,bio,notes}`, `.sp-editlog` / `.sp-footer` |
-| right drawer (log) | `.drawer-right.log-drawer` → `.log-entry.log-{chat,roll}`, `.log-hidden`, `.roll-crit.crit-{success,failure}` |
+| right drawer (log) | `.drawer-right.log-drawer` → `.log-entry.log-{chat,roll,system}`, `.log-hidden`, `.roll-crit.crit-{success,failure}` |
 | board | `.board.board-tool-{none,draw,erase,ruler,grab,resize,rotate,delete}` (+ `.board-editing`, `.board-space`, `.board-panning`) → `.board-world` (`--inv` = 1/zoom), `.board-element-{map,image,gif,pdf,sheet,token-pc,token-enemy}.is-hidden.is-selected > .element-body`, `.hidden-tag`, `.resize-handle-{nw,ne,sw,se}`, `.map-frame > .map-head`, `.sheet-card > .sc-head, .sc-body`, `.board-strokes` (`.eraser-cursor`), `.board-doors > .door-hit.is-open`, `.board-ruler > .ruler > .ruler-cell, .ruler-line, .ruler-end, .ruler-label > .ruler-tiles`; screen-space `.board-toolbar`, `.board-zoom` |
 | dock | `.dock.dock-dm` → `.dock-tabs .dock-tab.on`, `.dock-assets .thumb`, `.dock-row .dock-tool.active`, `.dock-inks .ink.on`, `.dock-widths`, `.dock-text`; `.dock.dock-player` (hex capsule, `--own` = your colour) |
 | sheet inputs | `.field.field-{text,number,textarea}`, `.stepper`, `.flagged` (uncertain import values; `.sp-review` banner, `.tab-flag`), `.skill-row`, `.weapon-card`, `.person-tag.tag-{friend,enemy,romance}` |

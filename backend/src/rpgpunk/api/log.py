@@ -92,7 +92,10 @@ def get_log():
 @bp.post("/log/clear")
 @dm_required
 def clear():
-    """Empty the active log: every entry moves, untouched, into one new ``log_archives`` document."""
+    """Empty the active log: every entry moves, untouched, into one new ``log_archives`` document.
+
+    The fresh log then starts with a ``type: "system"`` line saying it was cleared.
+    """
     store = get_store()
     with store.lock:  # nothing can be posted between reading the log and emptying it
         msgs = sorted(store.log.all(), key=lambda m: m["ts"])
@@ -113,6 +116,7 @@ def clear():
         store.log.delete_where(lambda d: d.get("id") in ids)
     summary = {k: v for k, v in archive.items() if k != "messages"}
     emit_all("log:cleared", {"archive_id": archive["id"]})
+    _post("system", text="log cleared by DM")
     return jsonify(summary)
 
 

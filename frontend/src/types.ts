@@ -358,7 +358,8 @@ export interface RollResult {
 export interface LogMessage {
   id: string
   ts: number
-  type: 'chat' | 'roll' | 'attack'
+  /** system: a line from the table itself, e.g. "log cleared by DM" after /clear */
+  type: 'chat' | 'roll' | 'attack' | 'system'
   user_id: string
   user_name: string
   user_color: string
