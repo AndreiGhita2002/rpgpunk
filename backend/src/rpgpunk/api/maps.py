@@ -3,16 +3,20 @@
 A grid map is a resource (``type: "gridmap"``, ``map: true``) whose ``grid`` holds the map:
 
 - ``cols`` x ``rows`` square cells (4-80 each); a cell is ``CELL`` px, exactly one board grid cell.
-- ``tiles`` / ``props``: ``{"c,r": id}``, one floor and one prop per cell: a built-in id or one of ``kinds``.
-- ``kinds``: the map's own floor and prop types, made in the map maker, ``{"c-xxxx": {layer, label,
-  glyph, fg, bg (floors), solid (props), image?}}``; ``image`` is a library image id drawn over the cell.
-  A solid prop blocks movement and gives cover like a crate (see ``terrain.py``).
+- ``tiles`` / ``props``: ``{"c,r": id}``, one floor and one prop per cell: a built-in id or a type from
+  the DM's shared library (``map_kinds``).
 - ``edges``: ``{"h:c:r": id}`` (the line above cell c,r) or ``{"v:c:r": id}`` (the line left of it);
   ``c == cols`` / ``r == rows`` are the outer right / bottom border.
 - ``images``: free rectangles in map px showing a library image (``resource_id``).
 - ``strokes``: freehand ``{color, width, points}`` in map px, ignoring the grid.
 - ``texts``: words written on the ground, ``{id, text, x, y, size, color, rotation, opacity}``;
   ``x, y`` (map px) is the middle of the text, ``rotation`` a quarter turn (0/90/180/270).
+
+The shared library (``map_kinds``, edited in the map maker): floor and prop types the DM made, ``{id: "c-…",
+layer: floor|prop, label, glyph, fg, bg (floors), solid (props), image?}``; ``image`` is a library image
+drawn in the cell, and a solid prop blocks movement and gives cover like a crate (see ``terrain.py``). Maps
+store only the ids; a map going out (``resource_out``) carries ``grid.kinds``, the types it uses, as they
+are now. Changing or deleting a type re-sends every placed map that uses it; deleting clears its cells.
 
 On the board a grid map is always ``cols*CELL`` x ``rows*CELL`` and sits on the board grid
 (see ``board.py``). Saving a map resizes its placed copies, keeping their top-left corner.
@@ -39,7 +43,7 @@ CELL = 32
 MIN_CELLS, MAX_CELLS = 4, 80
 FLOORS = ("street", "floor", "neon", "grate", "water", "rubble")
 PROPS = tuple(PROP_KINDS)
-MAX_KINDS = 64
+MAX_KINDS = 300
 KIND_ID = re.compile(r"^c-[a-z0-9]{1,16}$")
 KIND_LAYERS = ("floor", "prop")
 EDGES = ("wall", "door", "window", "cover", "fence")
@@ -72,34 +76,47 @@ def _color(v, default: str) -> str:
     return v.lower() if isinstance(v, str) and HEX_COLOR.match(v) else default
 
 
-def clean_kinds(src) -> dict:
-    """The map's own floor / prop types."""
-    if src is None:
-        return {}
-    if not isinstance(src, dict) or len(src) > MAX_KINDS:
-        abort(400, f"kinds must be an object of at most {MAX_KINDS} types")
-    out = {}
-    for k, v in src.items():
-        if not KIND_ID.match(str(k)):
-            abort(400, f"bad tile type id {k!r}")
-        if not isinstance(v, dict) or v.get("layer") not in KIND_LAYERS:
-            abort(400, "each tile type needs a layer: floor or prop")
-        kind = {
-            "layer": v["layer"],
-            "label": " ".join(str(v.get("label") or "").split())[:40] or "Custom",
-            # a few characters (an emoji can be two or three code points)
-            "glyph": "".join(str(v.get("glyph") or "").split())[:4],
-            "fg": _color(v.get("fg"), "#e6e1f0"),
-        }
-        if v["layer"] == "floor":
-            kind["bg"] = _color(v.get("bg"), "#1d1830")
-        else:
-            kind["solid"] = bool(v.get("solid"))
-        image = v.get("image")
-        if isinstance(image, str) and image:
-            kind["image"] = image[:40]
-        out[k] = kind
-    return out
+def clean_kind(v, layer: str | None = None) -> dict:
+    """One floor / prop type for the library; ``layer`` is kept when changing an existing one."""
+    if not isinstance(v, dict):
+        abort(400, "a tile type must be an object")
+    layer = layer or v.get("layer")
+    if layer not in KIND_LAYERS:
+        abort(400, "a tile type needs a layer: floor or prop")
+    kind = {
+        "layer": layer,
+        "label": " ".join(str(v.get("label") or "").split())[:40] or "Custom",
+        # a few characters (an emoji can be two or three code points)
+        "glyph": "".join(str(v.get("glyph") or "").split())[:4],
+        "fg": _color(v.get("fg"), "#e6e1f0"),
+    }
+    if layer == "floor":
+        kind["bg"] = _color(v.get("bg"), "#1d1830")
+    else:
+        kind["solid"] = bool(v.get("solid"))
+    image = v.get("image")
+    if isinstance(image, str) and image:
+        kind["image"] = image[:40]
+    return kind
+
+
+def kind_library(store) -> dict[str, dict]:
+    return {k["id"]: k for k in store.map_kinds.all()}
+
+
+def _kind_public(k: dict) -> dict:
+    return {f: k[f] for f in ("layer", "label", "glyph", "fg", "bg", "solid", "image") if f in k}
+
+
+def with_kinds(store, grid: dict) -> dict:
+    """The grid as sent out: with ``kinds``, the library types it uses as they are now."""
+    lib = kind_library(store)
+    used = set((grid.get("tiles") or {}).values()) | set((grid.get("props") or {}).values())
+    return {**grid, "kinds": {k: _kind_public(lib[k]) for k in sorted(used) if k in lib}}
+
+
+def _uses(grid: dict, kind_id: str) -> int:
+    return sum(v == kind_id for layer in ("tiles", "props") for v in (grid.get(layer) or {}).values())
 
 
 def clean_grid(data) -> dict:
@@ -108,17 +125,19 @@ def clean_grid(data) -> dict:
         abort(400, "grid must be an object")
     cols = _int(data.get("cols"), "cols", MIN_CELLS, MAX_CELLS)
     rows = _int(data.get("rows"), "rows", MIN_CELLS, MAX_CELLS)
-    kinds = clean_kinds(data.get("kinds"))
+    lib = kind_library(get_store())
 
     def cells(name: str, allowed: tuple[str, ...]) -> dict:
         layer = "floor" if name == "tiles" else "prop"
-        allowed = allowed + tuple(k for k, v in kinds.items() if v["layer"] == layer)
+        allowed = allowed + tuple(k for k, v in lib.items() if v["layer"] == layer)
         src = data.get(name) or {}
         if not isinstance(src, dict):
             abort(400, f"{name} must be an object")
         out = {}
         for k, v in src.items():
             m = CELL_KEY.match(str(k))
+            if isinstance(v, str) and KIND_ID.match(v) and v not in lib:
+                continue  # a library type deleted while the map was being edited
             if v not in allowed:
                 abort(400, f"unknown {name[:-1]} {v!r}")
             if m and int(m[1]) < cols and int(m[2]) < rows:
@@ -217,7 +236,6 @@ def clean_grid(data) -> dict:
         "rows": rows,
         "tiles": cells("tiles", FLOORS),
         "props": cells("props", PROPS),
-        "kinds": kinds,
         "edges": edges,
         "images": images,
         "strokes": strokes,
@@ -285,3 +303,76 @@ def save_map(resource_id: str):
         free_riders(store, el["id"], lambda t: t["c"] >= grid["cols"] or t["r"] >= grid["rows"])
     emit_dm("resources:changed", {})
     return jsonify(resource_out(r))
+
+
+# ---- the shared library of floor / prop types
+
+
+@bp.get("/maps/kinds")
+@dm_required
+def list_kinds():
+    """Every type, oldest first, with ``maps``: how many saved maps use it."""
+    store = get_store()
+    grids = [r.get("grid") or {} for r in store.resources.find(type="gridmap")]
+    kinds = sorted(store.map_kinds.all(), key=lambda k: k.get("created_at", 0))
+    return jsonify([{**k, "maps": sum(_uses(gr, k["id"]) > 0 for gr in grids)} for k in kinds])
+
+
+@bp.post("/maps/kinds")
+@dm_required
+def create_kind():
+    store = get_store()
+    if len(store.map_kinds.all()) >= MAX_KINDS:
+        abort(400, f"the library holds at most {MAX_KINDS} types")
+    k = store.map_kinds.insert({"id": f"c-{new_id()[:12]}", **clean_kind(body()), "created_at": time.time()})
+    emit_dm("map_kinds:changed", {})
+    return jsonify({**k, "maps": 0}), 201
+
+
+def _get_kind(kind_id: str) -> dict:
+    k = get_store().map_kinds.get(kind_id)
+    if not k:
+        abort(404, "no such tile type")
+    return k
+
+
+def _resend_maps(store, map_ids: list[str]) -> None:
+    """Placed copies of these maps go out again (with their types as they are now)."""
+    from .board import emit_element
+
+    for el in store.board_elements.find(lambda e: e.get("resource_id") in map_ids):
+        emit_element(store, el)
+    emit_dm("resources:changed", {})
+    emit_dm("map_kinds:changed", {})
+
+
+@bp.put("/maps/kinds/<kind_id>")
+@dm_required
+def save_kind(kind_id: str):
+    """Change a type everywhere it's used; its layer stays."""
+    store = get_store()
+    old = _get_kind(kind_id)
+    k = store.map_kinds.replace({"id": kind_id, **clean_kind(body(), old["layer"]), "created_at": old.get("created_at", 0)})
+    using = [r for r in store.resources.find(type="gridmap") if _uses(r.get("grid") or {}, kind_id)]
+    _resend_maps(store, [r["id"] for r in using])
+    return jsonify({**k, "maps": len(using)})
+
+
+@bp.delete("/maps/kinds/<kind_id>")
+@dm_required
+def delete_kind(kind_id: str):
+    """Remove a type from the library and clear its cells on every map."""
+    store = get_store()
+    _get_kind(kind_id)
+    store.map_kinds.delete(kind_id)
+    changed = []
+    for r in store.resources.find(type="gridmap"):
+        grid = r.get("grid") or {}
+        if not _uses(grid, kind_id):
+            continue
+        for layer in ("tiles", "props"):
+            grid[layer] = {c: v for c, v in (grid.get(layer) or {}).items() if v != kind_id}
+        store.resources.update(r["id"], {"grid": grid, "updated_at": time.time()})
+        changed.append(r["id"])
+    _resend_maps(store, changed)
+    return jsonify({"maps": len(changed)})

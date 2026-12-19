@@ -40,6 +40,10 @@ def resource_out(r: dict) -> dict:
     out = dict(r)
     if r.get("file"):
         out["url"] = f"/api/files/{r['id']}"
+    if r.get("type") == "gridmap" and r.get("grid"):
+        from .maps import with_kinds  # (maps imports this module)
+
+        out["grid"] = with_kinds(get_store(), r["grid"])
     return out
 
 

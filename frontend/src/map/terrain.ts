@@ -9,7 +9,7 @@ import { CELL, PROPS } from './grid'
 
 export const CLEAR = 0, COVER = 1, BLOCKED = 2
 const SIGHT: Record<string, number> = { wall: BLOCKED, door: BLOCKED, cover: COVER, window: CLEAR, fence: CLEAR, open_door: CLEAR }
-// a map's own prop types are read off the map as "solid" / "flat"
+// the DM's own prop types (grid.kinds, filled in by the server) count as "solid" / "flat"
 const SOLID_PROPS = new Set([...Object.entries(PROPS).filter(([, p]) => p.solid).map(([k]) => k), 'solid'])
 
 type Cell = [number, number]

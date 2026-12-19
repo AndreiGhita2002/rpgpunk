@@ -14,7 +14,7 @@ Edges:
 
 Solid props (``PROPS[id]`` is True: crates, cars, tables, pillars, ...) fill their cell: no walking
 through, and a shot passing over one is behind cover. Flat ones (stairs, ladders, bodies, ...) do
-nothing. A map's own prop types (``grid["kinds"]``, made in the map maker) say ``solid`` themselves.
+nothing. The DM's own prop types (the ``map_kinds`` library) say ``solid`` themselves.
 Cells off every map are open ground.
 """
 
@@ -33,7 +33,7 @@ PROPS = {
     "dumpster": True, "vending": True, "server": True, "generator": True, "plant": True, "lamp": True,
     "turret": True, "bike": True, "ladder": False, "body": False, "trash": False, "hatch": False,
 }
-# a map's own prop types are looked up when the board is read: "solid" / "flat" stand for them
+# the DM's own prop types are looked up when the board is read: "solid" / "flat" stand for them
 SOLID_PROPS = frozenset({k for k, solid in PROPS.items() if solid} | {"solid"})
 
 Cell = tuple[int, int]
@@ -67,6 +67,7 @@ class Terrain:
         edges: dict[Edge, str] = {}
         props: dict[Cell, str] = {}
         els = sorted(store.board_elements.all(), key=lambda e: e.get("z", 0))
+        lib = {k["id"]: k for k in store.map_kinds.all()}
         for el in els:
             if el.get("hidden") and not include_hidden:
                 continue
@@ -85,11 +86,10 @@ class Terrain:
             for key, kind in (grid.get("edges") or {}).items():
                 o, c, rr = key.split(":")
                 edges[(o, int(c) + ox, int(rr) + oy)] = "open_door" if kind == "door" and key in opened else kind
-            kinds = grid.get("kinds") or {}
             for key, kind in (grid.get("props") or {}).items():
                 c, rr = key.split(",")
-                if kind in kinds:
-                    kind = "solid" if kinds[kind].get("solid") else "flat"
+                if kind in lib:
+                    kind = "solid" if lib[kind].get("solid") else "flat"
                 props[(int(c) + ox, int(rr) + oy)] = kind
         return cls(edges, props)
 

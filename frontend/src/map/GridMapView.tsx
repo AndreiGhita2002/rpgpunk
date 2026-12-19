@@ -38,7 +38,7 @@ export const strokePath = (pts: [number, number][]) =>
   pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ') + (pts.length === 1 ? ' l0.1 0' : '')
 
 // Tiles, edges and props are memoised on their own objects: painting one layer doesn't redraw the rest.
-// A floor or prop type with a picture (the map's own types) draws it over the cell, below its glyph.
+// A floor or prop type with a picture (the DM's own types) draws it in the cell, below its glyph.
 const Tiles = memo(function Tiles({ tiles, kinds }: { tiles: GridMap['tiles']; kinds: GridMap['kinds'] }) {
   return (
     <g className="gridmap-tiles">

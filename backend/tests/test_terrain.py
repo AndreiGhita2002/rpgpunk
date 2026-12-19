@@ -68,8 +68,9 @@ def test_walls_doors_and_cover_change_shots(dm, player, store):
 
 
 def test_props_from_the_board(dm, store):
-    kinds = {"c-van": {"layer": "prop", "label": "Van", "solid": True}, "c-oil": {"layer": "prop", "label": "Oil"}}
-    _map_on_board(dm, store, {}, x=64, kinds=kinds, props={"0,0": "c-van", "1,0": "c-oil", "2,0": "table", "3,0": "ladder"})
+    van = dm.post("/api/maps/kinds", json={"layer": "prop", "label": "Van", "solid": True}).json["id"]
+    oil = dm.post("/api/maps/kinds", json={"layer": "prop", "label": "Oil"}).json["id"]
+    _map_on_board(dm, store, {}, x=64, props={"0,0": van, "1,0": oil, "2,0": "table", "3,0": "ladder"})
     t = Terrain.from_board(store)
     assert t.props == {(2, 0): "solid", (3, 0): "flat", (4, 0): "table", (5, 0): "ladder"}
     assert not t.can_step((2, 1), (2, 0)) and t.can_step((2, 1), (3, 0))

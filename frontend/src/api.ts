@@ -1,5 +1,5 @@
 import type { AttackPreview, BoardElement, BoardSettings, CharacterSummary, ImportResult, LogMessage, Me, NpcBox, NpcTemplate, Resource, Rules, Sheet, SheetEdit, Stroke, TokenPreset, User } from './types'
-import type { GridMap } from './map/grid'
+import type { GridMap, LibraryKind, MapKind } from './map/grid'
 
 export class ApiError extends Error {
   status: number
@@ -93,6 +93,12 @@ export const api = {
   map: (id: string) => get<Resource>(`/api/maps/${id}`),
   createMap: (name: string, grid: GridMap) => post<Resource>('/api/maps', { name, grid }),
   saveMap: (id: string, name: string, grid: GridMap) => put<Resource>(`/api/maps/${id}`, { name, grid }),
+  /** the shared library of floor / prop types */
+  mapKinds: () => get<LibraryKind[]>('/api/maps/kinds'),
+  createMapKind: (kind: MapKind) => post<LibraryKind>('/api/maps/kinds', kind),
+  saveMapKind: (id: string, kind: MapKind) => put<LibraryKind>(`/api/maps/kinds/${id}`, kind),
+  /** clears its cells on every map; ``maps``: how many */
+  deleteMapKind: (id: string) => del<{ maps: number }>(`/api/maps/kinds/${id}`),
 
   // board
   /** ``token_presets`` comes for the DM only */

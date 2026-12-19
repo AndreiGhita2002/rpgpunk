@@ -7,9 +7,9 @@ import InkPicker from '../map/InkPicker'
 import KindEditor, { KindSwatch } from '../map/KindEditor'
 import {
   ALL_LAYERS, INKS, ROTATIONS, TEXT_SIZES, textAt, textHalfSize, BRUSH_SIZES, brushCells, CELL, cellAt, clampCell, edgePath, nearestCorner, paintCells, rectCells, cellKey, cellLabel, counts, EDGES, edgeAt, edgeLine, emptyMap, FLOORS, imageAt, LAYERS,
-  MAX_CELLS, MIN_CELLS, PROPS, kindUses, newKindId, removeKind,
+  MAX_CELLS, MIN_CELLS, PROPS, clearKind, kindUses,
   resizeMap, sizeLabel,
-  type EdgeId, type FloorId, type GridMap, type LayerId, type MapImage, type MapKind, type MapText, type PropId,
+  type EdgeId, type FloorId, type GridMap, type LayerId, type LibraryKind, type MapImage, type MapKind, type MapText, type PropId,
 } from '../map/grid'
 
 type Mode = 'tile' | 'image' | 'edge' | 'draw' | 'text' | 'erase'
@@ -87,10 +87,13 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace, onOp
   const [future, setFuture] = useState<GridMap[]>([])
 
   const [mode, setMode] = useState<Mode>('tile')
-  // a FloorId, a PropId or one of the map's own types (map.kinds)
+  // a FloorId, a PropId or a library type's id
   const [brush, setBrush] = useState<string>('street')
   // the floor / prop type being made (id null) or changed
   const [kindEdit, setKindEdit] = useState<{ id: string | null; kind: MapKind } | null>(null)
+  // the shared library of floor / prop types (every map can use them)
+  const [library, setLibrary] = useState<LibraryKind[]>([])
+  const libKinds = useMemo<Record<string, MapKind>>(() => Object.fromEntries(library.map((k) => [k.id, k])), [library])
   const [tileTool, setTileTool] = useState<'paint' | 'fill'>('paint')
   const [brushSize, setBrushSize] = useState(1)
   // fill: a drag paints the whole rectangle between the cells where it starts and ends
@@ -130,6 +133,8 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace, onOp
   const [stage, setStage] = useState({ w: 800, h: 600 })
 
   const dirty = map !== baseline.map || name !== baseline.name
+  // drawn with the library's types
+  const shown = useMemo(() => ({ ...map, kinds: libKinds }), [map, libKinds])
   const W = map.cols * CELL, H = map.rows * CELL
   const scale = Math.min(1, (stage.w - 2 * STAGE_PAD) / W, (stage.h - 2 * STAGE_PAD) / H)
   const n = useMemo(() => counts(map), [map])
@@ -141,7 +146,9 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace, onOp
   useEffect(() => {
     if (!resourceId) return
     api.map(resourceId).then((r) => {
-      const m = r.grid ?? emptyMap()
+      // the server adds the library types the map uses; the editor has the whole library
+      const m: GridMap = { ...(r.grid ?? emptyMap()) }
+      delete m.kinds
       setMap(m)
       setName(r.name)
       setBaseline({ map: m, name: r.name })
@@ -285,7 +292,7 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace, onOp
     const cell = cellAt(m, x, y)
     const k = cell && cellKey(...cell)
     if (mode === 'tile' && cell) {
-      return paintCells(m, brushCells(m, ...cell, brushSize), brush)
+      return paintCells(m, brushCells(m, ...cell, brushSize), brush, libKinds)
     }
     if (mode === 'edge') {
       const key = edgeAt(m, x, y, edgeTol)
@@ -481,7 +488,7 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace, onOp
     let m = mapRef.current
     if (mode === 'tile' && g.span) {
       setRectDrag(null)
-      m = paintCells(m, rectCells(g.span.a, g.span.b), brush)
+      m = paintCells(m, rectCells(g.span.a, g.span.b), brush, libKinds)
       setMap(m)
     }
     if (mode === 'edge') {
@@ -546,6 +553,7 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace, onOp
       if (!nm.trim()) setName(r.name)
       setBaseline({ map: m, name: nm.trim() ? nm : r.name })
       setSavedAt(Date.now())
+      refreshLibrary()
       return r
     } catch (e) {
       setError(`couldn't save — ${(e as Error).message}`)
@@ -561,72 +569,72 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace, onOp
   const back = () => (dirty ? setLeaving(true) : onClose())
   const savedMaps = useMemo(() => resources.filter((r) => r.type === 'gridmap').sort((a, b) => a.name.localeCompare(b.name)), [resources])
 
-  // ---- the map's own floor / prop types
-  const kinds = map.kinds ?? {}
-  const ownKinds = (layer: MapKind['layer']) => Object.entries(kinds).filter(([, k]) => k.layer === layer)
-  // types made in other saved maps, to bring into this one
-  const otherKinds = useMemo(() => {
-    const out = new Map<string, { kind: MapKind; from: string }>()
-    for (const r of savedMaps) {
-      if (r.id === id) continue
-      for (const [kid, k] of Object.entries(r.grid?.kinds ?? {})) if (!out.has(kid)) out.set(kid, { kind: k, from: r.name })
+  // ---- the shared library of floor / prop types
+  const kinds = libKinds
+  const libraryOf = (layer: MapKind['layer']) => library.filter((k) => k.layer === layer)
+  const refreshLibrary = useCallback(() => {
+    api.mapKinds().then(setLibrary).catch((e) => setError(`couldn't load your tile types — ${(e as Error).message}`))
+  }, [])
+  useEffect(refreshLibrary, [refreshLibrary])
+  const saveKind = async (kid: string | null, k: MapKind) => {
+    setError('')
+    try {
+      const out = kid ? await api.saveMapKind(kid, k) : await api.createMapKind(k)
+      setLibrary((lib) => (kid ? lib.map((x) => (x.id === kid ? out : x)) : [...lib, out]))
+      setBrush(out.id)
+      setKindEdit(null)
+    } catch (e) {
+      setError(`couldn't save the type — ${(e as Error).message}`)
     }
-    return out
-  }, [savedMaps, id])
-  const saveKind = (kid: string | null, k: MapKind) => {
-    const m = mapRef.current
-    const key = kid ?? newKindId()
-    commit({ ...m, kinds: { ...m.kinds, [key]: k } })
-    setBrush(key)
-    setKindEdit(null)
   }
-  const deleteKind = (kid: string) => {
-    commit(removeKind(mapRef.current, kid))
+  const deleteKind = async (kid: string) => {
+    setError('')
+    try {
+      await api.deleteMapKind(kid)
+    } catch (e) {
+      setError(`couldn't delete the type — ${(e as Error).message}`)
+      return
+    }
+    // the server cleared it from the saved maps; clear it here too, without making this map look changed
+    const cur = mapRef.current
+    const cleared = clearKind(cur, kid)
+    setBaseline((b) => ({ ...b, map: b.map === cur ? cleared : clearKind(b.map, kid) }))
+    setMap(cleared)
     if (brush === kid) setBrush(kinds[kid]?.layer === 'prop' ? 'crate' : 'street')
+    setLibrary((lib) => lib.filter((x) => x.id !== kid))
     setKindEdit(null)
   }
   const newKind = (layer: MapKind['layer']): MapKind =>
     layer === 'floor' ? { layer, label: '', glyph: '', fg: '#00f0ff', bg: '#1d1830' } : { layer, label: '', glyph: '◆', fg: '#ffd319', solid: true }
   // the type editor opens under its own section
-  const kindEditor = (layer: MapKind['layer']) => kindEdit?.kind.layer === layer && (
-    <KindEditor key={kindEdit.id ?? `new-${layer}`} kind={kindEdit.kind} isNew={!kindEdit.id}
-      uses={kindEdit.id ? kindUses(map, kindEdit.id) : 0} images={assets}
-      onSave={(k) => saveKind(kindEdit.id, k)} onCancel={() => setKindEdit(null)} onDelete={() => kindEdit.id && deleteKind(kindEdit.id)} />
-  )
-  const kindPalette = (layer: MapKind['layer']) => {
-    const others = [...otherKinds].filter(([kid, o]) => o.kind.layer === layer && !kinds[kid])
+  const kindEditor = (layer: MapKind['layer']) => {
+    if (kindEdit?.kind.layer !== layer) return null
+    const lk = kindEdit.id ? library.find((x) => x.id === kindEdit.id) : undefined
+    // saved maps using it, other than this one
+    const savedHere = !!(id && kindEdit.id && kindUses(baseline.map, kindEdit.id))
     return (
-      <>
-        {ownKinds(layer).map(([kid, k]) => (
-          <div key={kid} className={`mm-kind ${brush === kid ? 'on' : ''}`}>
-            <button className={`mm-pick ${brush === kid ? 'on' : ''}`} aria-pressed={brush === kid} title={k.layer === 'prop' ? (k.solid ? 'solid: blocks movement, gives cover' : 'flat: walk over it') : undefined}
-              onClick={() => setBrush(kid)} onDoubleClick={() => setKindEdit({ id: kid, kind: k })}>
-              <KindSwatch kind={k} />
-              <span>{k.label}</span>
-            </button>
-            <button className="mm-kind-edit" aria-label={`Edit ${k.label}`} title="edit this type" onClick={() => setKindEdit({ id: kid, kind: k })}>✎</button>
-          </div>
-        ))}
-        <button className="mm-pick mm-kind-new" onClick={() => setKindEdit({ id: null, kind: newKind(layer) })}>
-          <span className={layer === 'floor' ? 'mm-floor-sw' : 'mm-prop-sw'}>＋</span><span>new {layer}</span>
-        </button>
-        {others.length > 0 && (
-          <details className="mm-other-kinds">
-            <summary className="hint">from other maps ({others.length})</summary>
-            <div className="mm-swatches">
-              {others.map(([kid, o]) => (
-                <button key={kid} className="mm-pick" title={`from ${o.from} — click to use it here`}
-                  onClick={() => { const m = mapRef.current; commit({ ...m, kinds: { ...m.kinds, [kid]: o.kind } }); setBrush(kid) }}>
-                  <KindSwatch kind={o.kind} />
-                  <span>{o.kind.label}</span>
-                </button>
-              ))}
-            </div>
-          </details>
-        )}
-      </>
+      <KindEditor key={kindEdit.id ?? `new-${layer}`} kind={kindEdit.kind} isNew={!kindEdit.id}
+        uses={kindEdit.id ? kindUses(map, kindEdit.id) : 0} otherMaps={Math.max(0, (lk?.maps ?? 0) - (savedHere ? 1 : 0))} images={assets}
+        onSave={(k) => saveKind(kindEdit.id, k)} onCancel={() => setKindEdit(null)} onDelete={() => kindEdit.id && deleteKind(kindEdit.id)} />
     )
   }
+  const kindPalette = (layer: MapKind['layer']) => (
+    <>
+      {libraryOf(layer).map((k) => (
+        <div key={k.id} className={`mm-kind ${brush === k.id ? 'on' : ''}`}>
+          <button className={`mm-pick ${brush === k.id ? 'on' : ''}`} aria-pressed={brush === k.id} title={k.layer === 'prop' ? (k.solid ? 'solid: blocks movement, gives cover' : 'flat: walk over it') : undefined}
+            onClick={() => setBrush(k.id)} onDoubleClick={() => setKindEdit({ id: k.id, kind: k })}>
+            <KindSwatch kind={k} />
+            <span>{k.label}</span>
+          </button>
+          <button className="mm-kind-edit" aria-label={`Edit ${k.label}`} title="edit this type" onClick={() => setKindEdit({ id: k.id, kind: k })}>✎</button>
+        </div>
+      ))}
+      <button className="mm-pick mm-kind-new" onClick={() => setKindEdit({ id: null, kind: newKind(layer) })}>
+        <span className={layer === 'floor' ? 'mm-floor-sw' : 'mm-prop-sw'}>＋</span><span>new {layer}</span>
+      </button>
+    </>
+  )
   const open = (target: string) => {
     if (dirty && !confirm(`Leave ${name || 'this map'} without saving? Your changes will be lost.`)) return
     finishEdit(false)
@@ -772,7 +780,7 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace, onOp
                 <p className="hint">{tileTool === 'paint'
                   ? 'Click or drag to paint cells. A prop replaces the cell\'s prop, not its floor.'
                   : 'Drag a rectangle to fill every cell in it; a click fills one cell. With a prop picked, every cell gets that prop.'}
-                  {' '}＋ new makes a floor or prop type of your own for this map (✎ or double-click to change it); types from your other maps are under “from other maps”.</p>
+                  {' '}＋ new makes a floor or prop type of your own; every map can use it. ✎ or double-click changes it everywhere.</p>
               </>
             )}
 
@@ -931,7 +939,7 @@ export default function MapMaker({ resourceId, resources, onClose, onPlace, onOp
                 if (hit) editText(hit)
               }}
             >
-              <GridMapView map={map} layers={layers} hideText={editing?.id ?? undefined}>
+              <GridMapView map={shown} layers={layers} hideText={editing?.id ?? undefined}>
                 {mode === 'text' && selText && selText.id !== editing?.id && textBox(selText, 3, 'mm-sel-box')}
                 {mode === 'text' && hoverText && hoverText.id !== selTextId && textBox(hoverText, 2, 'mm-hover-text')}
                 {mode === 'image' && sel && (

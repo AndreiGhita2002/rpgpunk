@@ -51,8 +51,8 @@ export interface MapText {
 }
 
 /**
- * A floor or prop type the DM made in the map maker, stored on the map (``kinds``, keyed "c-xxxx").
- * ``image`` (a library image id) is drawn over the cell; a ``solid`` prop blocks like a crate.
+ * A floor or prop type the DM made in the map maker, from the shared library (``/api/maps/kinds``,
+ * ids "c-…"). ``image`` (a library image id) is drawn in the cell; a ``solid`` prop blocks like a crate.
  */
 export interface MapKind {
   layer: 'floor' | 'prop'
@@ -69,11 +69,11 @@ export interface MapKind {
 export interface GridMap {
   cols: number
   rows: number
-  /** cell -> a FloorId or one of ``kinds`` */
+  /** cell -> a FloorId or a library type id */
   tiles: Record<string, string>
-  /** cell -> a PropId or one of ``kinds`` */
+  /** cell -> a PropId or a library type id */
   props: Record<string, string>
-  /** the map's own floor / prop types; missing on maps saved before they existed */
+  /** filled in by the server when a map is sent: the library types it uses, as they are now (never saved) */
   kinds?: Record<string, MapKind>
   edges: Record<string, EdgeId>
   images: MapImage[]
@@ -134,7 +134,7 @@ export const isFloor = (id: string): id is FloorId => id in FLOORS
 export interface FloorLook { label: string; bg: string; fg: string; glyph: string; image?: string }
 export interface PropLook { label: string; glyph: string; fg: string; solid: boolean; image?: string }
 
-/** How a floor id looks on this map: built in, or one of the map's own types. */
+/** How a floor id looks: built in, or a library type from ``kinds``. */
 export function floorLook(kinds: GridMap['kinds'], id: string): FloorLook | null {
   if (isFloor(id)) return FLOORS[id]
   const k = kinds?.[id]
@@ -147,31 +147,31 @@ export function propLook(kinds: GridMap['kinds'], id: string): PropLook | null {
   return k?.layer === 'prop' ? { label: k.label, glyph: k.glyph, fg: k.fg, solid: !!k.solid, image: k.image } : null
 }
 
-/** Which layer a brush paints on this map; null for a type the map doesn't have (any more). */
-export function brushLayer(m: GridMap, id: string): 'tiles' | 'props' | null {
+/** A type in the shared library, with how many saved maps use it. */
+export type LibraryKind = MapKind & { id: string; maps: number }
+
+/** Which layer a brush paints; null for a library type that isn't there (any more). */
+export function brushLayer(kinds: GridMap['kinds'], id: string): 'tiles' | 'props' | null {
   if (isFloor(id)) return 'tiles'
   if (isProp(id)) return 'props'
-  const k = m.kinds?.[id]
+  const k = kinds?.[id]
   return k ? (k.layer === 'floor' ? 'tiles' : 'props') : null
 }
-
-export const newKindId = () => `c-${Math.random().toString(36).slice(2, 10) || '0'}`
 
 /** Cells painted with a type, on either layer. */
 export function kindUses(m: GridMap, id: string): number {
   return Object.values(m.tiles).filter((v) => v === id).length + Object.values(m.props).filter((v) => v === id).length
 }
 
-/** The map without one of its own types, and without the cells painted with it. */
-export function removeKind(m: GridMap, id: string): GridMap {
+/** The map without the cells painted with a type (it was deleted from the library). */
+export function clearKind(m: GridMap, id: string): GridMap {
+  if (!kindUses(m, id)) return m
   const drop = (src: Record<string, string>) => Object.fromEntries(Object.entries(src).filter(([, v]) => v !== id))
-  const kinds = { ...m.kinds }
-  delete kinds[id]
-  return { ...m, kinds, tiles: drop(m.tiles), props: drop(m.props) }
+  return { ...m, tiles: drop(m.tiles), props: drop(m.props) }
 }
 
 export function emptyMap(cols = NEW_MAP.cols, rows = NEW_MAP.rows): GridMap {
-  return { cols, rows, tiles: {}, props: {}, kinds: {}, edges: {}, images: [], strokes: [], texts: [] }
+  return { cols, rows, tiles: {}, props: {}, edges: {}, images: [], strokes: [], texts: [] }
 }
 
 /** the map maker's ink swatches */
@@ -304,7 +304,7 @@ export function resizeMap(m: GridMap, cols: number, rows: number, anchor: [numbe
   const texts = (m.texts ?? [])
     .map((t) => ({ ...t, x: t.x + dx, y: t.y + dy }))
     .filter((t) => t.x >= 0 && t.y >= 0 && t.x <= W && t.y <= H)
-  return { cols, rows, tiles: shiftCells(m.tiles), props: shiftCells(m.props), kinds: m.kinds, edges, images, strokes, texts }
+  return { cols, rows, tiles: shiftCells(m.tiles), props: shiftCells(m.props), edges, images, strokes, texts }
 }
 
 export function counts(m: GridMap) {
@@ -356,9 +356,9 @@ export function rectCells(a: [number, number], b: [number, number]): [number, nu
   return out
 }
 
-/** Set a floor or a prop on many cells; returns the same map if nothing changed (or the map has no such type). */
-export function paintCells(m: GridMap, cells: [number, number][], brush: string): GridMap {
-  const layer = brushLayer(m, brush)
+/** Set a floor or a prop on many cells; returns the same map if nothing changed (or there's no such type). */
+export function paintCells(m: GridMap, cells: [number, number][], brush: string, kinds: GridMap['kinds']): GridMap {
+  const layer = brushLayer(kinds, brush)
   if (!layer) return m
   const src: Record<string, string> = m[layer]
   const changed = cells.filter(([c, r]) => src[cellKey(c, r)] !== brush)

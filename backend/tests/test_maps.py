@@ -33,22 +33,47 @@ def test_maps_are_dm_only_and_validated(dm, player):
     assert dm.get(f"/api/maps/{m['id']}").json["grid"] == g
 
 
-def test_maps_have_their_own_tile_and_prop_types(dm):
+def test_a_shared_library_of_tile_and_prop_types(dm, player, sio):
     sludge = {"layer": "floor", "label": "  Toxic\n sludge ", "glyph": " ≈ ", "fg": "#05FFA1", "bg": "nope", "image": "img1"}
-    van = {"layer": "prop", "label": "Van", "glyph": "🚐", "fg": "#ffd319", "solid": 1}
-    assert dm.post("/api/maps", json={"grid": grid(kinds={"lava": sludge})}).status_code == 400  # ids are c-...
-    assert dm.post("/api/maps", json={"grid": grid(kinds={"c-x": {"layer": "wall"}})}).status_code == 400
-    # a floor type can't be painted as a prop, nor an unknown one at all
-    assert dm.post("/api/maps", json={"grid": grid(kinds={"c-s": sludge}, props={"0,0": "c-s"})}).status_code == 400
-    assert dm.post("/api/maps", json={"grid": grid(tiles={"0,0": "c-nope"})}).status_code == 400
-    g = make_map(dm, kinds={"c-s": sludge, "c-van": van}, tiles={"0,0": "c-s", "1,0": "water"},
-                 props={"0,0": "c-van", "1,0": "dumpster"})["grid"]
-    assert g["kinds"] == {
-        "c-s": {"layer": "floor", "label": "Toxic sludge", "glyph": "≈", "fg": "#05ffa1", "bg": "#1d1830", "image": "img1"},
-        "c-van": {"layer": "prop", "label": "Van", "glyph": "🚐", "fg": "#ffd319", "solid": True},
-    }
-    assert g["tiles"] == {"0,0": "c-s", "1,0": "water"} and g["props"] == {"0,0": "c-van", "1,0": "dumpster"}
-    assert make_map(dm)["grid"]["kinds"] == {}
+    assert player.post("/api/maps/kinds", json=sludge).status_code == 403
+    assert player.get("/api/maps/kinds").status_code == 403
+    assert dm.post("/api/maps/kinds", json={"layer": "wall"}).status_code == 400
+    s = dm.post("/api/maps/kinds", json=sludge).json
+    van = dm.post("/api/maps/kinds", json={"layer": "prop", "label": "Van", "glyph": "🚐", "fg": "#ffd319", "solid": 1}).json
+    assert s["id"].startswith("c-") and s["maps"] == 0
+    assert {k: s[k] for k in ("layer", "label", "glyph", "fg", "bg", "image")} == {
+        "layer": "floor", "label": "Toxic sludge", "glyph": "≈", "fg": "#05ffa1", "bg": "#1d1830", "image": "img1"}
+    assert van["solid"] is True and "bg" not in van
+
+    # a floor type can't be painted as a prop, nor an unknown built-in id at all
+    assert dm.post("/api/maps", json={"grid": grid(props={"0,0": s["id"]})}).status_code == 400
+    assert dm.post("/api/maps", json={"grid": grid(tiles={"0,0": "lava"})}).status_code == 400
+    m = make_map(dm, tiles={"0,0": s["id"], "1,0": "water", "2,0": "c-deleted"}, props={"0,0": van["id"], "1,0": "dumpster"})
+    g = m["grid"]
+    assert g["tiles"] == {"0,0": s["id"], "1,0": "water"}  # a type deleted meanwhile is dropped
+    assert g["props"] == {"0,0": van["id"], "1,0": "dumpster"}
+    # maps go out with the types they use, as they are now
+    assert g["kinds"] == {s["id"]: {k: s[k] for k in ("layer", "label", "glyph", "fg", "bg", "image")},
+                          van["id"]: {"layer": "prop", "label": "Van", "glyph": "🚐", "fg": "#ffd319", "solid": True}}
+    assert make_map(dm, name="Empty")["grid"]["kinds"] == {}
+    assert [k["maps"] for k in dm.get("/api/maps/kinds").json] == [1, 1]
+
+    # changing a type changes it on every map, and placed copies are sent again
+    el = dm.post("/api/board/elements", json={"resource_id": m["id"], "x": 0, "y": 0}).json
+    sio.get_received()
+    out = dm.put(f"/api/maps/kinds/{van['id']}", json={"layer": "floor", "label": "Truck", "solid": False}).json
+    assert out["layer"] == "prop" and out["label"] == "Truck" and out["maps"] == 1  # the layer stays
+    pushed = [e["args"][0] for e in sio.get_received() if e["name"] == "board:element"]
+    assert pushed[-1]["id"] == el["id"] and pushed[-1]["resource"]["grid"]["kinds"][van["id"]]["label"] == "Truck"
+    assert dm.get(f"/api/maps/{m['id']}").json["grid"]["kinds"][van["id"]]["solid"] is False
+
+    # deleting one clears its cells everywhere
+    assert player.delete(f"/api/maps/kinds/{s['id']}").status_code == 403
+    assert dm.delete(f"/api/maps/kinds/{s['id']}").json == {"maps": 1}
+    assert dm.delete(f"/api/maps/kinds/{s['id']}").status_code == 404
+    g = dm.get(f"/api/maps/{m['id']}").json["grid"]
+    assert g["tiles"] == {"1,0": "water"} and set(g["kinds"]) == {van["id"]}
+    assert [k["id"] for k in dm.get("/api/maps/kinds").json] == [van["id"]]
 
 
 def test_map_texts_are_written_on_the_ground(dm):

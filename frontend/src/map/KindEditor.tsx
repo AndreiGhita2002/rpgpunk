@@ -21,23 +21,28 @@ export function KindSwatch({ kind }: { kind: Pick<MapKind, 'layer' | 'glyph' | '
 }
 
 /**
- * Make or change one of the map's own floor / prop types: a name, a glyph and its colours, a
+ * Make or change one of the DM's own floor / prop types (shared by every map): a name, a glyph and its colours, a
  * library picture drawn over the cell, and (props) whether it blocks like a crate.
  */
-export default function KindEditor({ kind, isNew, uses, images, onSave, onCancel, onDelete }: {
+export default function KindEditor({ kind, isNew, uses, otherMaps, images, onSave, onCancel, onDelete }: {
   kind: MapKind
   isNew: boolean
   /** cells painted with it on this map */
   uses: number
+  /** other saved maps that use it */
+  otherMaps: number
   /** the library's images */
   images: Resource[]
-  onSave: (k: MapKind) => void
+  onSave: (k: MapKind) => void | Promise<void>
   onCancel: () => void
   onDelete: () => void
 }) {
   const [draft, setDraft] = useState<MapKind>(kind)
   const box = useRef<HTMLDivElement>(null)
-  useEffect(() => box.current?.scrollIntoView({ block: 'nearest' }), [])
+  // (a block: scrollIntoView returns a promise in newer browsers, which React would take for a cleanup)
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: 'nearest' })
+  }, [])
   const set = (patch: Partial<MapKind>) => setDraft((d) => ({ ...d, ...patch }))
   const floor = draft.layer === 'floor'
   const what = floor ? 'floor' : 'prop'
@@ -78,13 +83,18 @@ export default function KindEditor({ kind, isNew, uses, images, onSave, onCancel
           {draft.solid ? 'solid · blocks, gives cover' : 'flat · walk over it'}
         </label>
       )}
+      {!isNew && otherMaps > 0 && (
+        <p className="hint mm-kind-shared">Shared: {otherMaps} other map{otherMaps === 1 ? ' uses' : 's use'} it. Saving changes it there too, on the board as well.</p>
+      )}
       <div className="mm-text-actions mm-kind-actions">
         <button className="mm-kind-save" onClick={() => onSave({ ...draft, label: draft.label.trim() || 'Custom' })}>✓ {isNew ? 'add' : 'save'}</button>
         <button onClick={onCancel}>cancel</button>
         {!isNew && (
-          <button className="btn-danger mm-kind-delete" title={uses ? `also clears the ${uses} cell${uses === 1 ? '' : 's'} painted with it` : undefined}
+          <button className="btn-danger mm-kind-delete" title="removes it from the library and clears its cells on every map"
             onClick={() => {
-              if (!uses || confirm(`Delete ${kind.label}? It's painted on ${uses} cell${uses === 1 ? '' : 's'}; they'll be cleared. (Undo brings it back.)`)) onDelete()
+              const where = [uses && `${uses} cell${uses === 1 ? '' : 's'} on this map`, otherMaps && `${otherMaps} other saved map${otherMaps === 1 ? '' : 's'}`].filter(Boolean)
+              const msg = `Delete ${kind.label} from your tile types?` + (where.length ? ` It's used on ${where.join(' and ')}; those cells will be cleared.` : '') + ' This can\'t be undone.'
+              if (confirm(msg)) onDelete()
             }}>⌫ delete</button>
         )}
       </div>
